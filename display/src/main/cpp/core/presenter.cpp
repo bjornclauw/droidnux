@@ -288,8 +288,9 @@ public:
         if (surface_ == nullptr) return false;
         setShownSizeLocked(width, height);
         ASurfaceTransaction* t = ASurfaceTransaction_create();
-        // The client waited for its rendering before presenting (no implicit
-        // sync on KGSL, Mesa patch 0001): no acquire fence.
+        // KGSL has no implicit fence, and KWin's GLES output comes rather than
+        // waiting for rendering: the surface hands its buffer over one display
+        // frame after the commit (surface.c), so this needs no acquire fence.
         ASurfaceTransaction_setBuffer(t, surface_, buffer, -1);
         if (geometryDirty_ || width != width_ || height != height_) {
             ARect source{0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height)};

@@ -676,8 +676,18 @@ static void surface_commit(struct wl_client* client, struct wl_resource* resourc
     if (s->role == DNX_WL_ROLE_CURSOR) dnx_wl_seat_cursor_committed(s);
     bool presented = false, held = false;
     if (s == shown && s->damage.count > 0) {
-        presented = present_shown();
-        held = !presented && s->damage.count > 0;
+        if (dnx_presenter_latch_paced()) {
+            /* The guest commits as soon as its GPU commands are queued, and KGSL
+             * has no implicit fence: Android could latch the buffer while the
+             * frame is still being drawn (the logout screen's wallpaper without
+             * its overlay). Hand it over at the display's next latch, a frame
+             * later, once the rendering has finished. */
+            held = true;
+            dnx_wl_request_frame();
+        } else {
+            presented = present_shown();
+            held = !presented && s->damage.count > 0;
+        }
     }
     /* A commit of the shown surface with nothing new (KWin ends a frame cycle
      * so, when a client asked for a frame callback and drew nothing yet) is
