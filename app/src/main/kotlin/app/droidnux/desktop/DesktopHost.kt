@@ -160,6 +160,9 @@ object DesktopHost {
 
     fun setCursorVisible(visible: Boolean) = Presenter.setCursorVisible(visible)
 
+    /** 0 unknown, 1 the last external frame used an acquire fence, 2 it used the one-latch hold. */
+    fun frameSyncMode(): Int = DisplayServer.frameSyncMode()
+
     /** The external display switched mode or refresh rate; the nested output follows. */
     fun setDisplayRefreshRate(hz: Float) = Presenter.setDisplayRefreshRate(hz)
 }

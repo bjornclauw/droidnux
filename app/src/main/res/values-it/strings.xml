@@ -383,6 +383,8 @@
     <string name="touchpad_screenshot">Istantanea</string>
     <string name="touchpad_stop">Termina</string>
     <string name="touchpad_use_pc_keyboard">Usa la tastiera PC su questo schermo</string>
+    <string name="touchpad_sync_fence">fence</string>
+    <string name="touchpad_sync_hold">attesa</string>
     <string name="home_stop">Ferma il desktop</string>
     <string name="settings_components">Componenti</string>
     <string name="settings_components_ok">Aggiornati</string>

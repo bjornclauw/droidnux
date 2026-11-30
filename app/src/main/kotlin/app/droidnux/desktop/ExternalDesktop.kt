@@ -68,6 +68,10 @@ object ExternalDesktop : CapturedTouchpad.Input {
     var monitor by mutableStateOf<String?>(null)
         private set
 
+    /** How the last external frame reached Android: 0 unknown, 1 acquire fence, 2 one-latch hold. */
+    var syncMode by mutableStateOf(0)
+        private set
+
     /** The desktop is on that monitor now. */
     var active by mutableStateOf(false)
         private set
@@ -210,6 +214,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
         Log.i(TAG, "dismiss")
         presentation = null
         active = false
+        syncMode = 0
         lastSurface = null
         releaseMouse()
         runCatching { current.dismiss() }
@@ -363,6 +368,17 @@ object ExternalDesktop : CapturedTouchpad.Input {
             call(host)
         } catch (e: RemoteException) {
             Log.w(TAG, "desktop process gone: $e")
+        }
+    }
+
+    /** Reads the mode the desktop used for its last external frame (the tab polls it). */
+    fun refreshSyncMode() {
+        val host = host ?: return
+        syncMode = try {
+            host.frameSyncMode()
+        } catch (e: RemoteException) {
+            Log.w(TAG, "frame sync mode: $e")
+            0
         }
     }
 

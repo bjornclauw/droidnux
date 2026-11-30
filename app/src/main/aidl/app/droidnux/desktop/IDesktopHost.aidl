@@ -34,4 +34,7 @@ interface IDesktopHost {
 
     /** The external display switched mode or refresh rate. */
     oneway void setDisplayRefreshRate(float hz);
+
+    /** How the last external frame reached Android: 0 unknown, 1 acquire fence, 2 one-latch hold. */
+    int frameSyncMode();
 }

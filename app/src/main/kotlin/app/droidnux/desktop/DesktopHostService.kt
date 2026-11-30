@@ -68,6 +68,8 @@ class DesktopHostService : Service() {
         override fun setCursorVisible(visible: Boolean) = DesktopHost.setCursorVisible(visible)
 
         override fun setDisplayRefreshRate(hz: Float) = DesktopHost.setDisplayRefreshRate(hz)
+
+        override fun frameSyncMode(): Int = DesktopHost.frameSyncMode()
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

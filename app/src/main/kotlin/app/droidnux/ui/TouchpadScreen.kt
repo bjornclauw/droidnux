@@ -50,6 +50,7 @@ import app.droidnux.desktop.CapturedTouchpad
 import app.droidnux.desktop.DesktopSettings
 import app.droidnux.desktop.ExternalDesktop
 import app.droidnux.desktop.PcKeyboard
+import kotlinx.coroutines.delay
 
 /**
  * The fourth tab: the phone as the external desktop's touchpad, with its
@@ -61,6 +62,13 @@ fun TouchpadTab(padding: PaddingValues) {
     val context = LocalContext.current
     val connected = ExternalDesktop.connected
     val active = ExternalDesktop.active
+    // The desktop's last external frame: acquire fence or the no-fence hold.
+    LaunchedEffect(active) {
+        while (active) {
+            ExternalDesktop.refreshSyncMode()
+            delay(1000)
+        }
+    }
     val compact = isCompact()
 
     var keyboard by remember { mutableStateOf(false) }
@@ -112,8 +120,29 @@ fun TouchpadTab(padding: PaddingValues) {
             verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
         ) {
             SectionHeader(stringResource(R.string.tab_touchpad))
-            ExternalDesktop.monitor?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            ExternalDesktop.monitor?.let { monitor ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(monitor, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    val mode = ExternalDesktop.syncMode
+                    if (mode != 0) {
+                        val fence = mode == 1
+                        Text(
+                            stringResource(if (fence) R.string.touchpad_sync_fence else R.string.touchpad_sync_hold),
+                            color = if (fence) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .background(
+                                    if (fence) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                                    RoundedCornerShape(50),
+                                )
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
             when {
                 !connected -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { NoMonitor() }

@@ -387,6 +387,8 @@
     <string name="touchpad_screenshot">Screenshot</string>
     <string name="touchpad_stop">Stop</string>
     <string name="touchpad_use_pc_keyboard">Use the PC keyboard on this screen</string>
+    <string name="touchpad_sync_fence">fence</string>
+    <string name="touchpad_sync_hold">hold</string>
     <string name="home_stop">Stop the desktop</string>
     <string name="settings_components">Components</string>
     <string name="settings_components_ok">Up to date</string>
