@@ -41,6 +41,8 @@ class DesktopSessionService : Service() {
     private var battery: BroadcastReceiver? = null
     private var network: NetworkReporter? = null
     private var drives: RemovableDrives? = null
+    /** The desktop is on an external display: its notification brings the app, not the phone desktop. */
+    private var external = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,6 +51,7 @@ class DesktopSessionService : Service() {
             endDesktop()
             return START_NOT_STICKY
         }
+        if (intent?.hasExtra(EXTRA_EXTERNAL) == true) external = intent.getBooleanExtra(EXTRA_EXTERNAL, false)
         // The microphone type lets Linux apps record while the desktop is in the background;
         // Android refuses it without the permission.
         val microphone = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
@@ -165,7 +168,10 @@ class DesktopSessionService : Service() {
             NotificationChannel(CHANNEL, getString(R.string.session_channel), NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, DesktopActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            this, 0,
+            if (external) Intent(this, app.droidnux.MainActivity::class.java)
+            else Intent(this, DesktopActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE,
         )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, DesktopSessionService::class.java).setAction(ACTION_STOP),
@@ -187,6 +193,7 @@ class DesktopSessionService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.droidnux.action.STOP_SESSION"
         private const val EXTRA_LAYOUT = "layout"
+        private const val EXTRA_EXTERNAL = "external"
         private const val EXIT_DELAY_MS = 500L
 
         /** Ends the session, as the notification's Stop action does. */
@@ -194,9 +201,11 @@ class DesktopSessionService : Service() {
             context.startService(Intent(context, DesktopSessionService::class.java).setAction(ACTION_STOP))
         }
 
-        fun start(context: Context, layout: String) {
+        fun start(context: Context, layout: String, external: Boolean = false) {
             context.startForegroundService(
-                Intent(context, DesktopSessionService::class.java).putExtra(EXTRA_LAYOUT, layout),
+                Intent(context, DesktopSessionService::class.java)
+                    .putExtra(EXTRA_LAYOUT, layout)
+                    .putExtra(EXTRA_EXTERNAL, external),
             )
         }
     }

@@ -13,7 +13,25 @@ import kotlin.math.abs
  * Tap and drag as on laptops: a finger back down right after a tap holds the
  * left button while it moves; two quick taps are a double click.
  */
-class CapturedTouchpad {
+class CapturedTouchpad(
+    private val input: Input = ScreenInput,
+    /** How far a tap may travel, in touchpad pixels. */
+    private val tapSlop: Float = DEFAULT_TAP_SLOP,
+) {
+
+    /** Where the gestures go: the display server here, the desktop process over its bridge outside it. */
+    interface Input {
+        fun pointerRelative(dx: Float, dy: Float)
+        fun button(button: Int, down: Boolean)
+        fun scroll(dx: Float, dy: Float)
+    }
+
+    /** The desktop of this process (DesktopActivity and the touchscreen's trackpad mode). */
+    private object ScreenInput : Input {
+        override fun pointerRelative(dx: Float, dy: Float) = DisplayServer.pointerRelative(dx, dy)
+        override fun button(button: Int, down: Boolean) = DisplayServer.button(button, down)
+        override fun scroll(dx: Float, dy: Float) = DisplayServer.scroll(dx, dy)
+    }
 
     private val lastX = FloatArray(MAX_POINTERS)
     private val lastY = FloatArray(MAX_POINTERS)
@@ -40,7 +58,7 @@ class CapturedTouchpad {
                     handler.removeCallbacks(tapClick)
                     pendingTap = false
                     dragging = true
-                    DisplayServer.button(1, true)
+                    input.button(1, true)
                 }
                 downTime = event.eventTime
                 fingers = 1
@@ -55,10 +73,10 @@ class CapturedTouchpad {
             }
             MotionEvent.ACTION_MOVE -> move(event, unit)
             MotionEvent.ACTION_UP -> {
-                val tap = travel < TAP_SLOP * unit && event.eventTime - downTime < TAP_TIMEOUT_MS && pressedButton == 0
+                val tap = travel < tapSlop && event.eventTime - downTime < TAP_TIMEOUT_MS && pressedButton == 0
                 when {
                     dragging -> {
-                        DisplayServer.button(1, false)
+                        input.button(1, false)
                         dragging = false
                         if (tap) click(1) // the second tap of a double click
                     }
@@ -73,10 +91,10 @@ class CapturedTouchpad {
             MotionEvent.ACTION_BUTTON_PRESS -> if (pressedButton == 0) {
                 // A clickpad has one button: two fingers on it mean the right one.
                 pressedButton = if (event.pointerCount >= 2) 3 else 1
-                DisplayServer.button(pressedButton, true)
+                input.button(pressedButton, true)
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> if (pressedButton != 0) {
-                DisplayServer.button(pressedButton, false)
+                input.button(pressedButton, false)
                 pressedButton = 0
                 travel = Float.MAX_VALUE // the release is not a tap
             }
@@ -86,8 +104,8 @@ class CapturedTouchpad {
     }
 
     private fun click(button: Int) {
-        DisplayServer.button(button, true)
-        DisplayServer.button(button, false)
+        input.button(button, true)
+        input.button(button, false)
     }
 
     private fun move(event: MotionEvent, unit: Float) {
@@ -107,7 +125,7 @@ class CapturedTouchpad {
         dy /= count
         travel += abs(dx) + abs(dy)
         if (event.pointerCount == 1) {
-            DisplayServer.pointerRelative(dx / unit, dy / unit)
+            input.pointerRelative(dx / unit, dy / unit)
         } else {
             // Natural scrolling, as on Android: content follows the fingers.
             scrollX -= dx / unit / SCROLL_STEP
@@ -115,7 +133,7 @@ class CapturedTouchpad {
             val sx = scrollX.toInt()
             val sy = scrollY.toInt()
             if (sx != 0 || sy != 0) {
-                DisplayServer.scroll(sx.toFloat(), sy.toFloat())
+                input.scroll(sx.toFloat(), sy.toFloat())
                 scrollX -= sx
                 scrollY -= sy
             }
@@ -135,7 +153,7 @@ class CapturedTouchpad {
         const val MAX_POINTERS = 10
         const val TAP_TIMEOUT_MS = 200
         const val TAP_DRAG_MS = 180L // libinput waits about as long
-        const val TAP_SLOP = 12f   // desktop pixels a tap may travel
+        const val DEFAULT_TAP_SLOP = 12f // desktop pixels a tap may travel
         const val SCROLL_STEP = 24f // desktop pixels per scroll notch
     }
 }

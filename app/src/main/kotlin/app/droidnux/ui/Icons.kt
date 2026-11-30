@@ -25,6 +25,14 @@ object Icons {
         "M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4",
     )
     val Store = stroke("M5 8h14l-1.2 12H6.2z", "M9 8V6.5a3 3 0 0 1 6 0V8")
+    val Trackpad = stroke(
+        "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+        "M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0",
+    )
+    val Screenshot = stroke(
+        "M4 8h3l2-2h6l2 2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z",
+        "M9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    )
     val Search = stroke("M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0", "M16 16l4 4")
     val Close = stroke("M6 6l12 12M18 6L6 18", width = 2.4f)
 
@@ -37,6 +45,10 @@ object Icons {
         "M15.5 14h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-3a1.5 1.5 0 0 1 1.5-1.5z",
     )
     val StoreFilled = solid("M5 8h14l-1.2 12H6.2z", lines = "M9 8V6.5a3 3 0 0 1 6 0V8")
+    val TrackpadFilled = solid(
+        "M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0",
+        lines = "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+    )
     val SettingsFilled = solid("M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M8 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0", lines = "M4 7h10M18 7h2M4 17h4M12 17h8")
     val SystemFilled = solid(
         "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",

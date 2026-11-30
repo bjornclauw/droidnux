@@ -222,6 +222,7 @@ import app.droidnux.desktop.DesktopActivity
 import app.droidnux.desktop.DesktopKeysService
 import app.droidnux.desktop.DesktopSessionService
 import app.droidnux.desktop.DesktopSettings
+import app.droidnux.desktop.ExternalDesktop
 import app.droidnux.desktop.StatsItem
 import app.droidnux.desktop.StatsOverlay
 import app.droidnux.desktop.StatsPosition
@@ -239,6 +240,7 @@ private enum class Tab(val label: Int, val icon: ImageVector, val selectedIcon: 
     HOME(R.string.tab_home, Icons.Desktop, Icons.DesktopFilled),
     STORE(R.string.tab_store, Icons.Store, Icons.StoreFilled),
     SETTINGS(R.string.tab_settings, Icons.Settings, Icons.SettingsFilled),
+    TOUCHPAD(R.string.tab_touchpad, Icons.Trackpad, Icons.TrackpadFilled),
 }
 
 /** The Settings tab's pages, in their groups. */
@@ -300,11 +302,12 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
                         onCategory = { category = it },
                     )
                 }
+                Tab.TOUCHPAD -> Box(Modifier.windowInsetsPadding(insets)) { TouchpadTab(padding) }
             }
         }
         // Away while the keyboard is up: the window shrinks for it, and the bar would ride up on it.
         AnimatedVisibility(
-            !WindowInsets.isImeVisible,
+            !WindowInsets.isImeVisible && !ExternalDesktop.keyboardShown,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
@@ -980,6 +983,11 @@ private fun animateDpOffsetAsState(target: DpOffset, label: String): State<DpOff
 
 /** Opens the desktop growing out of [from] in [view] (the Home's picture), as a launcher opens an app. */
 private fun openDesktop(context: Context, view: View, from: Rect?) {
+    // A monitor: the desktop goes there, with the phone left on this screen.
+    if (ExternalDesktop.connected) {
+        ExternalDesktop.open()
+        return
+    }
     val options = from?.let {
         ActivityOptions.makeClipRevealAnimation(view, it.left.roundToInt(), it.top.roundToInt(), it.width.roundToInt(), it.height.roundToInt()).toBundle()
     }
@@ -988,7 +996,11 @@ private fun openDesktop(context: Context, view: View, from: Rect?) {
 
 /** Starts a Linux app in the desktop (starting the desktop too when it is not running). */
 fun launchApp(context: Context, id: String, app: LinuxApp?) {
-    context.startActivity(Intent(context, DesktopActivity::class.java).putExtra(DesktopActivity.EXTRA_LAUNCH, id))
+    if (ExternalDesktop.connected) {
+        ExternalDesktop.open(id)
+    } else {
+        context.startActivity(Intent(context, DesktopActivity::class.java).putExtra(DesktopActivity.EXTRA_LAUNCH, id))
+    }
     // Recently used apps in the launcher's long-press menu of DroidNux's icon.
     if (app != null) ShortcutManagerCompat.pushDynamicShortcut(context, shortcut(context, app, null))
 }

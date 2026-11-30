@@ -58,6 +58,13 @@
                 android:value="Runs a Linux desktop session (display server and container) chosen by the user" />
         </service>
 
+        <!-- The desktop process's surface and input, for the app's UI in the main process
+             (the presentation on an external display and its fourth tab). -->
+        <service
+            android:name=".desktop.DesktopHostService"
+            android:exported="false"
+            android:process=":desktop" />
+
         <!-- The log a tester shares from Diagnostics (SessionLog). -->
         <provider
             android:name="androidx.core.content.FileProvider"

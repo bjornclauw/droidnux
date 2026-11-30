@@ -377,6 +377,16 @@
     <string name="install_apps_now">%1$s · %2$d of %3$d</string>
     <string name="install_apps_failed">Not installed: %1$s. Try again from the Store.</string>
     <string name="tab_home">Home</string>
+    <string name="tab_touchpad">Touchpad</string>
+    <string name="touchpad_no_monitor_title">No external display</string>
+    <string name="touchpad_no_monitor_text">Connect a monitor with a USB-C to HDMI cable or a dock. The Linux desktop appears there, and this screen stays on the phone.</string>
+    <string name="touchpad_start">Start the desktop</string>
+    <string name="touchpad_hint">Drag to move the pointer · tap to click · two fingers to scroll</string>
+    <string name="touchpad_on_display">Desktop on the external display</string>
+    <string name="touchpad_keyboard">Keyboard</string>
+    <string name="touchpad_screenshot">Screenshot</string>
+    <string name="touchpad_stop">Stop</string>
+    <string name="touchpad_use_pc_keyboard">Use the PC keyboard on this screen</string>
     <string name="home_stop">Stop the desktop</string>
     <string name="settings_components">Components</string>
     <string name="settings_components_ok">Up to date</string>

@@ -373,6 +373,16 @@
     <string name="install_apps_now">%1$s · %2$d di %3$d</string>
     <string name="install_apps_failed">Non installate: %1$s. Riprova dallo Store.</string>
     <string name="tab_home">Home</string>
+    <string name="tab_touchpad">Touchpad</string>
+    <string name="touchpad_no_monitor_title">Nessun display esterno</string>
+    <string name="touchpad_no_monitor_text">Collega un monitor con un cavo USB-C/HDMI o una dock. Il desktop Linux compare lì, e questa schermata resta sul telefono.</string>
+    <string name="touchpad_start">Avvia il desktop</string>
+    <string name="touchpad_hint">Trascina per muovere il puntatore · tocca per fare clic · due dita per scorrere</string>
+    <string name="touchpad_on_display">Desktop sul display esterno</string>
+    <string name="touchpad_keyboard">Tastiera</string>
+    <string name="touchpad_screenshot">Istantanea</string>
+    <string name="touchpad_stop">Termina</string>
+    <string name="touchpad_use_pc_keyboard">Usa la tastiera PC su questo schermo</string>
     <string name="home_stop">Ferma il desktop</string>
     <string name="settings_components">Componenti</string>
     <string name="settings_components_ok">Aggiornati</string>
