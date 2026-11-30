@@ -1,5 +1,8 @@
 package app.droidnux.ui
 
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.consumeWindowInsets
 import app.droidnux.ui.theme.darkColors
 import app.droidnux.ui.theme.ThemeColor
 import androidx.compose.ui.graphics.SolidColor
@@ -86,6 +89,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -161,9 +165,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.RadialGradientShader
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -198,7 +199,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -233,7 +233,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private enum class Tab(val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
@@ -270,6 +269,9 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
 
     BackHandler(enabled = tab != Tab.HOME) { select(Tab.HOME) }
     val updates = !state.desktopUpToDate || Component.ALL.any { it.sha256.isNotEmpty() && state.components[it.id] == InstallState.NotInstalled }
+    val compact = isCompact()
+    val short = isShort()
+    val rail = useRail()
     // Every return to the app (from the desktop too) brings the Home's sections in one after another.
     // Hidden from the first frame and again once out of sight, so no frame shows the sections before they come in.
     val entrance = remember { Animatable(0f) }
@@ -281,58 +283,56 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
         onStopOrDispose { scope.launch { entrance.snapTo(0f) } }
     }
 
+    // Away while the keyboard is up: the window shrinks for it, and the bar would ride up on it.
+    val navShown = !WindowInsets.isImeVisible && !ExternalDesktop.keyboardShown
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val railWidth = if (short) RAIL_WIDTH_SHORT else RAIL_WIDTH
+    // The pages end where the navigation begins, so nothing can run under it. Only the padding
+    // changes with the orientation: the pager stays where it is in the tree and keeps its state.
+    val pages = when {
+        !navShown -> Modifier
+        rail -> Modifier.padding(end = railWidth + safe.calculateEndPadding(direction))
+            .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+        else -> Modifier.padding(bottom = BAR_HEIGHT + safe.calculateBottomPadding())
+    }
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = false) { page ->
-            // Room for the bar floating over the bottom of every page, and for the system's bar (or the keyboard) under it:
-            // inside the pages' scrolling, so they run on to the screen's edge.
-            val system = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-            val padding = if (isCompact()) {
-                PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 100.dp + system)
-            } else {
-                PaddingValues(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 120.dp + system)
-            }
+        HorizontalPager(pager, Modifier.fillMaxSize().then(pages), userScrollEnabled = false) { page ->
+            // The system's bar (or the keyboard) is under the page only when the navigation along the bottom isn't:
+            // inside the pages' scrolling, so they run on to the edge.
+            val system = if (navShown && !rail) 0.dp else safe.calculateBottomPadding()
+            val side = if (compact || short) 16.dp else 32.dp
+            val top = if (compact || short) 12.dp else 24.dp
+            val padding = PaddingValues(start = side, end = side, top = top, bottom = side + system)
             val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-            when (Tab.entries[page]) {
-                // The Home runs under the status bar: its picture reaches the top edge.
-                Tab.HOME -> HomeTab(state, viewModel, updates, entrance, onUpdates = { category = Category.COMPONENTS; select(Tab.SETTINGS) })
-                Tab.STORE -> Box(Modifier.windowInsetsPadding(insets)) { StoreTab(state, viewModel, padding) }
-                Tab.SETTINGS -> Box(Modifier.windowInsetsPadding(insets)) {
-                    SettingsTab(
-                        state, viewModel, padding, category, updates,
-                        onCategory = { category = it },
-                    )
+            Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
+                when (Tab.entries[page]) {
+                    Tab.HOME -> HomeTab(state, viewModel, padding, updates, entrance, onUpdates = { category = Category.COMPONENTS; select(Tab.SETTINGS) })
+                    Tab.STORE -> StoreTab(state, viewModel, padding)
+                    Tab.SETTINGS -> SettingsTab(state, viewModel, padding, category, updates, onCategory = { category = it })
+                    Tab.TOUCHPAD -> TouchpadTab(padding)
                 }
-                Tab.TOUCHPAD -> Box(Modifier.windowInsetsPadding(insets)) { TouchpadTab(padding) }
             }
         }
-        // Away while the keyboard is up: the window shrinks for it, and the bar would ride up on it.
         AnimatedVisibility(
-            !WindowInsets.isImeVisible && !ExternalDesktop.keyboardShown,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
+            navShown,
+            modifier = Modifier.align(if (rail) Alignment.CenterEnd else Alignment.BottomCenter),
+            enter = if (rail) fadeIn() + slideInHorizontally { it / 2 } else fadeIn() + slideInVertically { it / 2 },
+            exit = if (rail) fadeOut() + slideOutHorizontally { it / 2 } else fadeOut() + slideOutVertically { it / 2 },
         ) {
-            BottomBar(
-                tab,
-                // The pill follows the pages, under the finger too.
+            NavBar(
+                current = tab,
+                // The indicator follows the pages, under the finger too.
                 position = { pager.currentPage + pager.currentPageOffsetFraction },
                 badge = if (updates) Tab.SETTINGS else null,
-                modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
-                    .padding(bottom = if (isCompact()) 12.dp else 24.dp),
+                vertical = rail,
+                thickness = if (rail) railWidth else BAR_HEIGHT,
             ) { if (it != tab) select(it) }
         }
     }
 }
 
-/** The selected tab's pill in the theme's accent [color]: lit from above, like a raised key. */
-private fun pillBrush(color: Color) = object : ShaderBrush() {
-    override fun createShader(size: Size): Shader {
-        val center = Offset(size.width / 2, size.height * 0.35f)
-        val radius = hypot(size.width / 2, size.height * 0.65f)
-        return RadialGradientShader(center, radius, listOf(color.copy(alpha = 0.34f), color.copy(alpha = 0.16f)), listOf(0f, 0.75f))
-    }
-}
-private val TabColor = Color(0xFFA9ABB3)
 private val UpdateColor = Color(0xFFF2C46D)
 private val RunningColor = Color(0xFF3DDC84)
 
@@ -377,29 +377,59 @@ private fun <S> AnimatedContentTransitionScope<S>.textSwap(): ContentTransform =
 private fun Badge(modifier: Modifier = Modifier) = Box(modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(UpdateColor))
 
 /**
- * A floating rounded bar: each tab is its icon over its name, the current one on a pill at [position]
+ * The navigation, docked to an edge: a bar along the bottom, or with [vertical] a rail down the
+ * right side. Each tab is its icon over its name, the current one on a rounded square at [position]
  * (the page shown, fractional while the pages move). The tab changes on touch down, without waiting
  * for the finger to lift. [badge] marks a tab with something waiting.
  */
 @Composable
-private fun BottomBar(current: Tab, position: () -> Float, badge: Tab?, modifier: Modifier, onSelect: (Tab) -> Unit) {
-    // Smaller on a phone, never closer than 12 dp to the screen's sides.
-    val compact = isCompact()
-    val height = if (compact) 60.dp else 68.dp
-    BoxWithConstraints(modifier.padding(horizontal = if (compact) 12.dp else 0.dp)) {
-        // Tabs just wide enough for "Impostazioni": the bar stays a pill in the middle, also on a phone.
-        val item = minOf(if (compact) 88.dp else 108.dp, (maxWidth - if (compact) 12.dp else 44.dp) / Tab.entries.size)
-        val accent = MaterialTheme.colorScheme.primary
-        val pill = remember(accent) { pillBrush(accent) }
-        Box(Modifier.clip(RoundedCornerShape(40.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(6.dp)) {
-            Box(
-                Modifier.offset { IntOffset((item.toPx() * position()).roundToInt(), 0) }.size(item, height)
-                    .clip(RoundedCornerShape(height / 2)).background(pill),
-            )
-            Row {
-                Tab.entries.forEach { tab ->
+private fun NavBar(
+    current: Tab,
+    position: () -> Float,
+    badge: Tab?,
+    vertical: Boolean,
+    thickness: Dp,
+    onSelect: (Tab) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val short = isShort()
+    // The system's bars and the camera cutout on the edges the navigation touches.
+    val sides = if (vertical) {
+        WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End
+    } else {
+        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+    }
+    Box(
+        (if (vertical) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+            .background(colors.surfaceContainer)
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(sides)),
+        contentAlignment = Alignment.Center,
+    ) {
+        BoxWithConstraints(
+            if (vertical) Modifier.width(thickness).fillMaxHeight() else Modifier.fillMaxWidth().height(thickness),
+            contentAlignment = Alignment.Center,
+        ) {
+            val count = Tab.entries.size
+            // One tab's cell: all of them fit, and on a big screen they stay together in the middle.
+            val cellWidth = if (vertical) thickness else minOf(120.dp, maxWidth / count)
+            val cellHeight = if (vertical) minOf(if (short) 64.dp else 76.dp, maxHeight / count) else thickness
+            val indicatorWidth = minOf(cellWidth - 8.dp, 72.dp)
+            val indicatorHeight = minOf(cellHeight - 6.dp, 56.dp)
+            Box(Modifier.size(if (vertical) cellWidth else cellWidth * count, if (vertical) cellHeight * count else cellHeight)) {
+                Box(
+                    Modifier.offset {
+                        val x = (cellWidth - indicatorWidth) / 2
+                        val y = (cellHeight - indicatorHeight) / 2
+                        if (vertical) {
+                            IntOffset(x.roundToPx(), (y.toPx() + cellHeight.toPx() * position()).roundToInt())
+                        } else {
+                            IntOffset((x.toPx() + cellWidth.toPx() * position()).roundToInt(), y.roundToPx())
+                        }
+                    }.size(indicatorWidth, indicatorHeight).clip(CardShape).background(colors.primaryContainer),
+                )
+                Tab.entries.forEachIndexed { index, tab ->
                     val selected = tab == current
-                    val color by animateColorAsState(if (selected) Color.White else TabColor, tween(150), label = "tab")
+                    val color by animateColorAsState(if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant, tween(150), label = "tab")
                     // The icon hops when its tab is chosen.
                     val hop = remember { Animatable(1f) }
                     var wasSelected by remember { mutableStateOf(selected) }
@@ -413,8 +443,9 @@ private fun BottomBar(current: Tab, position: () -> Float, badge: Tab?, modifier
                     val interaction = remember { MutableInteractionSource() }
                     val focused by interaction.collectIsFocusedAsState()
                     Box(
-                        Modifier.size(item, height).clip(RoundedCornerShape(height / 2))
-                            .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(height / 2)) else Modifier)
+                        Modifier.offset(if (vertical) 0.dp else cellWidth * index, if (vertical) cellHeight * index else 0.dp)
+                            .size(cellWidth, cellHeight)
+                            .then(if (focused) Modifier.border(2.dp, colors.primary, CardShape) else Modifier)
                             .pointerInput(tab) { detectTapGestures(onPress = { onSelect(tab) }) }
                             // Keyboard, controller and accessibility (selecting again is harmless).
                             .selectable(selected, interactionSource = interaction, indication = null, onClick = { onSelect(tab) }),
@@ -422,11 +453,11 @@ private fun BottomBar(current: Tab, position: () -> Float, badge: Tab?, modifier
                         Column(
                             Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp, Alignment.CenterVertically),
+                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                         ) {
                             Icon(
                                 if (selected) tab.selectedIcon else tab.icon, null, tint = color,
-                                modifier = Modifier.size(if (compact) 24.dp else 26.dp).graphicsLayer {
+                                modifier = Modifier.size(22.dp).graphicsLayer {
                                     scaleX = hop.value
                                     scaleY = hop.value
                                 },
@@ -434,9 +465,9 @@ private fun BottomBar(current: Tab, position: () -> Float, badge: Tab?, modifier
                             Text(
                                 stringResource(tab.label),
                                 color = color,
-                                fontSize = if (compact) 11.sp else 14.sp,
+                                fontSize = 11.sp,
                                 // Without the default tracking "Impostazioni" fits a phone's tab.
-                                letterSpacing = if (compact) 0.sp else TextUnit.Unspecified,
+                                letterSpacing = 0.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -445,7 +476,7 @@ private fun BottomBar(current: Tab, position: () -> Float, badge: Tab?, modifier
                         // Not RowScope's: this one sits in the tab's Box.
                         androidx.compose.animation.AnimatedVisibility(
                             tab == badge && !selected,
-                            Modifier.align(Alignment.TopCenter).padding(top = 10.dp).offset(x = 16.dp),
+                            Modifier.align(Alignment.TopCenter).padding(top = 8.dp).offset(x = 16.dp),
                             enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow)),
                             exit = scaleOut(),
                         ) { Badge() }
@@ -456,14 +487,24 @@ private fun BottomBar(current: Tab, position: () -> Float, badge: Tab?, modifier
     }
 }
 
+private val BAR_HEIGHT = 64.dp
+private val RAIL_WIDTH_SHORT = 76.dp
+private val RAIL_WIDTH = 88.dp
+
 // -- Home --------------------------------------------------------------------
 
 /** The desktop's picture with its state and buttons, then the favorites and every app. */
 @Composable
-private fun HomeTab(state: AppState, viewModel: AppViewModel, updates: Boolean, entrance: Animatable<Float, AnimationVector1D>, onUpdates: () -> Unit) {
+private fun HomeTab(
+    state: AppState,
+    viewModel: AppViewModel,
+    padding: PaddingValues,
+    updates: Boolean,
+    entrance: Animatable<Float, AnimationVector1D>,
+    onUpdates: () -> Unit,
+) {
     val context = LocalContext.current
     val compact = isCompact()
-    val side = if (compact) 16.dp else 48.dp
     var thumbnail by remember { mutableStateOf<Bitmap?>(null) }
     // The desktop's wallpaper; its last picture, windows and all, only while it is paused
     // (or before a session copied the wallpaper). Reloaded whenever the screen comes back,
@@ -488,42 +529,67 @@ private fun HomeTab(state: AppState, viewModel: AppViewModel, updates: Boolean, 
             load.cancel()
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Hero(state, viewModel, side, thumbnail, Modifier.entrance(entrance, 0))
-            Column(
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .padding(start = side, end = side, top = 8.dp, bottom = if (compact) 100.dp else 120.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 24.dp),
-            ) {
-                if (updates) {
-                    Box(Modifier.entrance(entrance, 1)) {
-                        InfoRow(
-                            title = stringResource(R.string.home_update_title),
-                            text = stringResource(R.string.home_update_text),
-                            icon = Icons.Info,
-                            iconTint = UpdateColor,
-                            onClick = onUpdates,
-                        ) { Icon(Icons.Chevron, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-                val next = if (updates) 2 else 1
-                QuickLaunch(state, viewModel, Modifier.entrance(entrance, next))
-                AllApps(state, viewModel, Modifier.entrance(entrance, next + 1))
+    val direction = LocalLayoutDirection.current
+    val start = padding.calculateStartPadding(direction)
+    val end = padding.calculateEndPadding(direction)
+    val top = padding.calculateTopPadding()
+    val bottom = padding.calculateBottomPadding()
+    val configuration = LocalConfiguration.current
+    val apps = @Composable {
+        if (updates) {
+            Box(Modifier.entrance(entrance, 1)) {
+                InfoRow(
+                    title = stringResource(R.string.home_update_title),
+                    text = stringResource(R.string.home_update_text),
+                    icon = Icons.Info,
+                    iconTint = UpdateColor,
+                    onClick = onUpdates,
+                ) { Icon(Icons.Chevron, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+        }
+        val next = if (updates) 2 else 1
+        QuickLaunch(state, viewModel, Modifier.entrance(entrance, next))
+        AllApps(state, viewModel, Modifier.entrance(entrance, next + 1))
+    }
+    if (isShort()) {
+        // Sideways phone: the desktop's card stays put on the left, the apps scroll beside it.
+        Row(Modifier.fillMaxSize().padding(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val heroWidth = (configuration.screenWidthDp * 0.36f).dp.coerceIn(232.dp, 320.dp)
+            Hero(
+                state, viewModel, thumbnail, wide = false,
+                Modifier.entrance(entrance, 0).padding(top = top, bottom = bottom).width(heroWidth).fillMaxHeight(),
+            )
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { apps() }
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = start, end = end, top = top, bottom = bottom),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 24.dp),
+        ) {
+            // About a quarter of an upright phone, a third of a tablet: the apps start on the first screen.
+            val heroHeight = if (compact) {
+                (configuration.screenHeightDp * 0.26f).dp.coerceIn(192.dp, 240.dp)
+            } else {
+                (configuration.screenHeightDp * 0.34f).dp.coerceIn(240.dp, 360.dp)
+            }
+            Hero(state, viewModel, thumbnail, wide = !compact, Modifier.entrance(entrance, 0).fillMaxWidth().height(heroHeight))
+            apps()
         }
     }
 }
 
 /**
- * The last picture of the desktop from edge to edge, fading into the page, with the session's state and
- * buttons over its bottom. A dark band under the status bar keeps its icons readable on a light wallpaper.
+ * The last picture of the desktop on a card, darkened towards its bottom, where the session's state and
+ * buttons are: side by side on a [wide] card, else the state over the buttons.
  */
 @Composable
-private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bitmap?, modifier: Modifier) {
+private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wide: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val view = LocalView.current
-    val compact = isCompact()
+    val compact = isCompact() || isShort()
     // Where the picture is: the desktop opens out of it.
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val open = { openDesktop(context, view, bounds) }
@@ -536,7 +602,7 @@ private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bi
     // Paused: the picture greys out, frozen as the desktop is.
     val frozen by animateFloatAsState(if (paused) 1f else 0f, tween(400), label = "frozen")
     Box(
-        modifier.fillMaxWidth().onGloballyPositioned { bounds = it.boundsInRoot() }
+        modifier.clip(CardShape).onGloballyPositioned { bounds = it.boundsInRoot() }
             // No state layer: over the whole picture a hovering mouse lit it all. The button
             // below is the same action for the keyboard and the controller.
             .focusProperties { canFocus = false }
@@ -557,18 +623,15 @@ private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bi
         val page = MaterialTheme.colorScheme.background
         Box(
             Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.35f), 0.15f to Color.Transparent,
-                    0.6f to Color.Transparent, 0.8f to page.copy(alpha = 0.6f), 0.93f to page.copy(alpha = 0.92f), 1f to page,
-                ),
+                Brush.verticalGradient(0.25f to Color.Transparent, 0.65f to page.copy(alpha = 0.7f), 1f to page.copy(alpha = 0.94f)),
             ),
         )
         AnimatedVisibility(
-            paused, Modifier.align(Alignment.Center),
+            paused, Modifier.align(BiasAlignment(0f, -0.5f)),
             enter = fadeIn() + scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.6f),
             exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.6f),
         ) {
-            Box(Modifier.size(72.dp).clip(CircleShape).background(page.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (compact) 56.dp else 72.dp).clip(CircleShape).background(page.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Pause, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(32.dp))
             }
         }
@@ -596,17 +659,21 @@ private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bi
                         },
                         transitionSpec = { textSwap() },
                         label = "status",
-                    ) { Text(stringResource(it), fontSize = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.Medium) }
+                    ) { Text(stringResource(it), fontSize = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Text(
                         if (paused) stringResource(R.string.home_paused_text) else stringResource(R.string.home_title),
-                        fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = if (compact) 13.sp else 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
         val openButton = @Composable { modifier: Modifier ->
             val press = remember { MutableInteractionSource() }
-            Button(onClick = open, modifier = modifier.height(56.dp).pressScale(press), interactionSource = press) {
+            Button(
+                onClick = open, modifier = modifier.height(48.dp).pressScale(press), shape = ControlShape,
+                contentPadding = PaddingValues(horizontal = 16.dp), interactionSource = press,
+            ) {
                 Icon(Icons.Play, null, modifier = Modifier.size(22.dp))
                 val action = when {
                     paused -> R.string.action_resume_paused
@@ -616,8 +683,10 @@ private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bi
                 AnimatedContent(action, transitionSpec = { textSwap() }, label = "open") { text ->
                     Text(
                         stringResource(text),
-                        fontSize = 18.sp,
-                        modifier = Modifier.padding(start = 10.dp),
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp),
                     )
                 }
             }
@@ -633,7 +702,8 @@ private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bi
                 val press = remember { MutableInteractionSource() }
                 FilledTonalIconButton(
                     onClick = { if (!stopping) confirmStop = true },
-                    modifier = Modifier.size(56.dp).pressScale(press),
+                    modifier = Modifier.size(48.dp).pressScale(press),
+                    shape = ControlShape,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
                     interactionSource = press,
                 ) {
@@ -645,24 +715,20 @@ private fun Hero(state: AppState, viewModel: AppViewModel, side: Dp, picture: Bi
                 }
             }
         }
-        Column(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                // Over half the screen (the bottom fades into the page), never less than its old fixed size (a phone held sideways).
-                .height((LocalConfiguration.current.screenHeightDp * 0.55f).dp.coerceAtLeast(if (compact) 300.dp else 260.dp))
-                .padding(start = side, end = side, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Bottom),
-        ) {
-            if (compact) {
-                status(Modifier)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    openButton(Modifier.weight(1f))
-                    stop()
-                }
-            } else {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (compact) 12.dp else 20.dp)) {
+            if (wide) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     status(Modifier.weight(1f))
                     stop()
-                    openButton(Modifier.width(280.dp))
+                    openButton(Modifier.width(240.dp))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    status(Modifier)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        openButton(Modifier.weight(1f))
+                        stop()
+                    }
                 }
             }
         }
@@ -743,11 +809,11 @@ private fun QuickLaunch(state: AppState, viewModel: AppViewModel, modifier: Modi
         }
         val compact = isCompact()
         BoxWithConstraints(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            Modifier.fillMaxWidth().clip(CardShape).background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .padding(horizontal = 6.dp, vertical = 12.dp),
         ) {
             // As many as the apps' grid below, so the two line up.
-            val columns = appColumns(compact, maxWidth)
+            val columns = appColumns(maxWidth)
             val gap = 4.dp
             val cell = (maxWidth - gap * (columns - 1)) / columns
             val height = if (compact) 92.dp else 100.dp
@@ -912,7 +978,7 @@ private fun AllApps(state: AppState, viewModel: AppViewModel, modifier: Modifier
         val (settings, programs) = apps.partition { "Settings" in it.categories }
         val shown = programs + settings
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) { // The dock's inset: columns line up.
-            val columns = appColumns(compact, maxWidth)
+            val columns = appColumns(maxWidth)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 shown.chunked(columns).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -929,8 +995,8 @@ private fun AllApps(state: AppState, viewModel: AppViewModel, modifier: Modifier
     }
 }
 
-/** Apps a row: four on a phone, about 110 dp each on a tablet. */
-private fun appColumns(compact: Boolean, width: Dp): Int = if (compact) 4 else (width / 110.dp).toInt().coerceIn(4, 10)
+/** Apps a row: at least four, about 86 dp each in a narrow pane and 112 dp in a wide one. [width] is the grid's. */
+private fun appColumns(width: Dp): Int = (width / if (width < 600.dp) 86.dp else 112.dp).toInt().coerceIn(4, 10)
 
 /**
  * The desktop's last picture, lightly blurred, at a quarter of its size. Done once per load, so it costs
@@ -1191,7 +1257,9 @@ private fun SettingsTab(
         }
     }
 
-    if (isCompact()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Two panes wherever both get a usable width: a sideways phone and any tablet.
+    if (maxWidth < 520.dp) {
         BackHandler(enabled = category != null) { onCategory(null) }
         // How far the pages are pulled down, the same for every page.
         val reach = remember { mutableFloatStateOf(0f) }
@@ -1217,7 +1285,7 @@ private fun SettingsTab(
                     CategoryGroups(selected = null, updates, summary) { onCategory(it) }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalIconButton(onClick = { onCategory(null) }) { Icon(Icons.Back, stringResource(R.string.action_back)) }
+                        FilledTonalIconButton(onClick = { onCategory(null) }, shape = ControlShape) { Icon(Icons.Back, stringResource(R.string.action_back)) }
                         Text(stringResource(page.title), fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.reachTitle(open))
                     }
                     pageContent(page)
@@ -1226,19 +1294,23 @@ private fun SettingsTab(
         }
     } else {
         val current = category ?: Category.DESKTOP
-        // The bottom padding inside the scrolling columns: they run on under the floating bar.
+        // The vertical padding inside the scrolling columns: they run on to the screen's edges.
         val direction = LocalLayoutDirection.current
+        val top = padding.calculateTopPadding()
         val bottom = padding.calculateBottomPadding()
-        Row(
-            Modifier.fillMaxSize().padding(
-                start = padding.calculateStartPadding(direction), top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
-            ),
-            horizontalArrangement = Arrangement.spacedBy(40.dp),
-        ) {
-            Column(Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(bottom = bottom), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val start = padding.calculateStartPadding(direction)
+        val end = padding.calculateEndPadding(direction)
+        val gap = if (maxWidth < 840.dp) 16.dp else 32.dp
+        val listWidth = (maxWidth * 0.34f).coerceIn(200.dp, 320.dp)
+        val pageWidth = maxWidth - listWidth - gap - start - end
+        Row(Modifier.fillMaxSize().padding(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Column(
+                Modifier.width(listWidth).verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
-                    stringResource(R.string.tab_settings), fontSize = 28.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                    stringResource(R.string.tab_settings), fontSize = if (isShort()) 22.sp else 28.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(start = 4.dp),
                 )
                 CategoryGroups(selected = current, updates, summary) { onCategory(it) }
             }
@@ -1251,12 +1323,19 @@ private fun SettingsTab(
                 label = "page",
                 modifier = Modifier.weight(1f),
             ) { page ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottom), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(stringResource(page.title), fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-                    Box(Modifier.widthIn(max = 760.dp)) { pageContent(page) }
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(stringResource(page.title), fontSize = if (isShort()) 22.sp else 28.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+                    // In a narrow pane the rows' buttons go under their text.
+                    CompositionLocalProvider(LocalNarrowPane provides (pageWidth < 360.dp)) {
+                        Box(Modifier.widthIn(max = 720.dp)) { pageContent(page) }
+                    }
                 }
             }
         }
+    }
     }
 }
 
@@ -1333,10 +1412,10 @@ private const val REACH_FLICK = 300f
 private fun CategoryGroups(selected: Category?, updates: Boolean, summary: @Composable (Category) -> String, onClick: (Category) -> Unit) {
     Category.entries.groupBy { it.group }.forEach { (group, categories) ->
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SectionHeader(stringResource(group), Modifier.padding(start = 20.dp, bottom = 10.dp))
+            SectionHeader(stringResource(group), Modifier.padding(start = 12.dp, bottom = 6.dp))
             categories.forEachIndexed { index, category ->
-                val top = if (index == 0) 24.dp else 6.dp
-                val bottom = if (index == categories.lastIndex) 24.dp else 6.dp
+                val top = if (index == 0) 14.dp else 4.dp
+                val bottom = if (index == categories.lastIndex) 14.dp else 4.dp
                 CategoryRow(
                     category, summary(category), RoundedCornerShape(top, top, bottom, bottom),
                     selected = category == selected, chevron = selected == null,
@@ -1359,6 +1438,7 @@ private fun CategoryRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val short = isShort()
     val background by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerLow, label = "row")
     val circle by animateColorAsState(if (selected) colors.primary else colors.secondaryContainer, label = "circle")
     val icon by animateColorAsState(if (selected) colors.onPrimary else colors.onSecondaryContainer, label = "icon")
@@ -1369,21 +1449,22 @@ private fun CategoryRow(
         LaunchedEffect(press) { press.interactions.collect { if (it is PressInteraction.Press) choose() } }
     }
     Row(
-        Modifier.pressScale(press, 0.97f).fillMaxWidth().heightIn(min = 72.dp).clip(shape).background(background)
-            .selectable(selected, press, LocalIndication.current, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.pressScale(press, 0.97f).fillMaxWidth().heightIn(min = if (short) 56.dp else 68.dp).clip(shape).background(background)
+            .selectable(selected, press, LocalIndication.current, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = if (short) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(circle), contentAlignment = Alignment.Center) {
-            Icon(category.icon, null, tint = icon, modifier = Modifier.size(22.dp))
+        Box(Modifier.size(if (short) 32.dp else 40.dp).clip(ControlShape).background(circle), contentAlignment = Alignment.Center) {
+            Icon(category.icon, null, tint = icon, modifier = Modifier.size(if (short) 18.dp else 22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                stringResource(category.title), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                stringResource(category.title), fontSize = if (short) 15.sp else 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (selected) colors.onSecondaryContainer else colors.onSurface,
             )
             Text(
-                summary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                summary, fontSize = if (short) 12.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = when {
                     badge -> colors.primary
                     selected -> colors.onSecondaryContainer
@@ -1405,9 +1486,12 @@ private fun ThemeColorRow(settings: DesktopSettings, save: ((DesktopSettings) ->
         Modifier.fillMaxWidth().clip(RowShape).background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.theme_color), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(stringResource(themeColorName(chosen)), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.theme_color), Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(
+                stringResource(themeColorName(chosen)), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
         // One row: on a phone it scrolls sideways instead of taking a second line, its cut sides fading out.
         val scroll = rememberScrollState()
@@ -1545,7 +1629,7 @@ private fun ChoiceRow(title: Int, value: Boolean, first: Int, second: Int, onCha
                 SegmentedButton(
                     selected = value == choice,
                     onClick = { onChange(choice) },
-                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    shape = SegmentedButtonDefaults.itemShape(index, 2, ControlShape),
                     icon = {},
                 ) { Text(stringResource(label)) }
             }
@@ -1566,7 +1650,7 @@ private fun StatsPage(settings: DesktopSettings, screen: android.graphics.Rect, 
             SegmentedButton(
                 selected = style == each,
                 onClick = { save { it.copy(statsStyle = each) } },
-                shape = SegmentedButtonDefaults.itemShape(index, StatsStyle.entries.size),
+                shape = SegmentedButtonDefaults.itemShape(index, StatsStyle.entries.size, ControlShape),
                 icon = {},
             ) { Text(stringResource(each.label)) }
         }
@@ -1708,9 +1792,11 @@ private fun StatsPreview(settings: DesktopSettings, screen: android.graphics.Rec
     }
     val width = with(density) { screen.width().toDp() }
     val height = with(density) { screen.height().toDp() }
+    // Lower on a sideways phone, so the rows under it stay in reach.
+    val tallest = if (isShort()) 200.dp else 320.dp
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        // A tall screen (a phone held upright) as wide as fits under 360 dp of height.
-        val shown = minOf(maxWidth, 360.dp * (width / height))
+        // A tall screen (a phone held upright) as wide as fits under [tallest].
+        val shown = minOf(maxWidth, tallest * (width / height))
         Box(
             Modifier.width(shown).aspectRatio(width / height).clip(CardShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
@@ -1758,7 +1844,7 @@ private fun AccountPage(settings: DesktopSettings, save: ((DesktopSettings) -> D
     var shown by remember { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(Unit) { onPauseOrDispose { shown = null } }
     InfoRow(stringResource(R.string.wizard_account_name), text = settings.user) {
-        FilledTonalButton(onClick = { changingName = true }) { Text(stringResource(R.string.action_change)) }
+        FilledTonalButton(onClick = { changingName = true }, shape = ControlShape) { Text(stringResource(R.string.action_change)) }
     }
     InfoRow(stringResource(R.string.wizard_account_password), text = shown ?: "••••••••") {
         IconButton(onClick = {
@@ -1772,7 +1858,7 @@ private fun AccountPage(settings: DesktopSettings, save: ((DesktopSettings) -> D
                 tint = if (shown != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FilledTonalButton(onClick = { changingPassword = true }) { Text(stringResource(R.string.action_change)) }
+        FilledTonalButton(onClick = { changingPassword = true }, shape = ControlShape) { Text(stringResource(R.string.action_change)) }
     }
     // The session script renames the account, and moves its home, when the desktop next starts.
     if (changingName) NameDialog(settings.user, onDismiss = { changingName = false }) { name -> save { it.copy(user = name) } }
@@ -1861,7 +1947,7 @@ private fun SystemKeysRow() {
         text = stringResource(if (enabled) R.string.settings_system_keys_on else R.string.settings_system_keys_off),
     ) {
         if (!enabled) {
-            FilledTonalButton(onClick = {
+            FilledTonalButton(shape = ControlShape, onClick = {
                 val details = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
                     .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(context, DesktopKeysService::class.java).flattenToString())
                 runCatching { context.startActivity(details) }
@@ -1884,9 +1970,9 @@ private fun SliderRow(
         Modifier.fillMaxWidth().clip(RowShape).background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(value, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(value, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         Slider(
             value = current,
@@ -1924,7 +2010,7 @@ private fun ComponentsPage(state: AppState, viewModel: AppViewModel) {
         icon = if (state.desktopUpToDate) Icons.Check else Icons.Info,
         iconTint = if (state.desktopUpToDate) MaterialTheme.colorScheme.primary else UpdateColor,
         action = if (state.desktopUpToDate || state.desktopInstalling) null else {
-            { FilledTonalButton(onClick = viewModel::installDesktop) { Text(stringResource(R.string.action_update_desktop)) } }
+            { FilledTonalButton(onClick = viewModel::installDesktop, shape = ControlShape) { Text(stringResource(R.string.action_update_desktop)) } }
         },
     )
     if (state.desktopInstalling) {
@@ -1974,7 +2060,7 @@ private fun ComponentRow(component: Component, name: String, state: AppState, vi
                 { TextButton(onClick = { viewModel.cancelComponent(component) }) { Text(stringResource(R.string.action_cancel)) } }
             }
             !installed -> {
-                { FilledTonalButton(onClick = { viewModel.installComponent(component) }) { Text(stringResource(R.string.action_install)) } }
+                { FilledTonalButton(onClick = { viewModel.installComponent(component) }, shape = ControlShape) { Text(stringResource(R.string.action_install)) } }
             }
             else -> null
         },

@@ -1,5 +1,6 @@
 package app.droidnux.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
@@ -216,8 +217,8 @@ private fun StoreHome(state: AppState, viewModel: AppViewModel, padding: Padding
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = when {
-                maxWidth >= 1000.dp -> 5
-                maxWidth >= 600.dp -> 3
+                maxWidth >= 960.dp -> 5
+                maxWidth >= 520.dp -> 3
                 else -> 2
             }
             if (search != null) {
@@ -229,7 +230,7 @@ private fun StoreHome(state: AppState, viewModel: AppViewModel, padding: Padding
             val featured = remember(state.storeItems) { StoreCatalog.FEATURED.mapNotNull { app -> state.storeItems.firstOrNull { it.key == app.id } } }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
-                contentPadding = padding.below(20.dp),
+                contentPadding = padding.below(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -297,20 +298,21 @@ private fun LazyGridScope.rows(items: List<StoreItem>, state: AppState, viewMode
 private fun CategoryTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, count: String, compact: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().height(if (compact) 64.dp else 76.dp).clip(CardShape).background(colors.surfaceContainerLow)
-            .clickable(onClick = onClick).padding(horizontal = if (compact) 12.dp else 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp),
+        Modifier.fillMaxWidth().height(if (compact || isShort()) 60.dp else 72.dp).clip(RowShape).background(colors.surfaceContainerLow)
+            .clickable(onClick = onClick).padding(horizontal = if (compact) 10.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(if (compact) 38.dp else 44.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainerHighest),
+            Modifier.size(if (compact || isShort()) 34.dp else 42.dp).clip(ControlShape).background(colors.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = colors.primary, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = colors.primary, modifier = Modifier.size(20.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.Medium, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
-            if (!compact) Text(count, fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1)
+            // One line, without the default tracking: "Development" fits half a phone.
+            Text(label, fontSize = 14.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(count, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -326,12 +328,18 @@ private fun Banner(items: List<StoreItem>, state: AppState, viewModel: AppViewMo
         delay(BANNER_TURN_MS)
         pager.animateScrollToPage((pager.settledPage + 1) % items.size, animationSpec = tween(600))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Low enough that the categories show under it.
+    val height = when {
+        isShort() -> 152.dp
+        compact -> 188.dp
+        else -> 264.dp
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalPager(
             pager,
             pageSpacing = 12.dp,
             key = { items[it].key },
-            modifier = Modifier.fillMaxWidth().height(if (compact) 280.dp else 296.dp),
+            modifier = Modifier.fillMaxWidth().height(height),
         ) { index -> BannerCard(items[index], state, viewModel, compact, nav) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
             repeat(items.size) { index ->
@@ -352,19 +360,21 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
     val launcher = launcherOf(item, installed, viewModel)
     val job = state.storeJobs[item.key]
     val shot = item.catalog?.screenshots?.firstOrNull()
-    val shape = RoundedCornerShape(28.dp)
+    val shape = CardShape
+    val short = isShort()
     val open = { nav.open(StorePage.App(item.key)) }
     if (compact) {
         Column(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = open)) {
             Shot(shot, item, state, viewModel, Modifier.fillMaxWidth().weight(1f))
-            Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StoreIcon(item, launcher, state, viewModel, 48.dp)
+                    StoreIcon(item, launcher, state, viewModel, 40.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(summaryOf(item), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    StoreActions(item, job, installed, launcher, state, viewModel, nav)
+                    // Only the main action: Remove is on the app's page.
+                    StoreActions(item, job, installed, launcher, state, viewModel, nav, compact = true)
                 }
                 if (job != null) JobStatus(job)
             }
@@ -373,14 +383,15 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
     }
     Row(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = open)) {
         Column(
-            Modifier.weight(0.44f).fillMaxHeight().padding(horizontal = 36.dp, vertical = 28.dp).animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+            Modifier.weight(0.5f).fillMaxHeight().padding(horizontal = if (short) 16.dp else 28.dp, vertical = if (short) 12.dp else 24.dp)
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 12.dp, Alignment.CenterVertically),
         ) {
-            SectionHeader(stringResource(R.string.store_featured))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                StoreIcon(item, launcher, state, viewModel, 64.dp)
+            if (!short) SectionHeader(stringResource(R.string.store_featured))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                StoreIcon(item, launcher, state, viewModel, if (short) 40.dp else 56.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.name, fontSize = 26.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.name, fontSize = if (short) 18.sp else 24.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${stringResource(item.app?.vendor ?: R.string.store_vendor_debian)} · ${stringResource(item.category.label)}",
                         fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -390,11 +401,14 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
             if (job != null) {
                 JobStatus(job)
             } else {
-                Text(summaryOf(item), fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    summaryOf(item), fontSize = if (short) 13.sp else 15.sp, lineHeight = if (short) 18.sp else 22.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (short) 1 else 3, overflow = TextOverflow.Ellipsis,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StoreActions(item, job, installed, launcher, state, viewModel, nav) }
         }
-        Shot(shot, item, state, viewModel, Modifier.weight(0.56f).fillMaxHeight().padding(top = 20.dp, end = 20.dp, bottom = 20.dp).clip(RoundedCornerShape(16.dp)))
+        Shot(shot, item, state, viewModel, Modifier.weight(0.5f).fillMaxHeight().padding(top = 8.dp, end = 8.dp, bottom = 8.dp).clip(RowShape))
     }
 }
 
@@ -461,7 +475,7 @@ private fun ListPage(
 private fun PageHeader(title: String, padding: PaddingValues, nav: StoreNav, trailing: @Composable () -> Unit) {
     val compact = isCompact()
     val back = @Composable {
-        IconButton(onClick = nav.back, modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        IconButton(onClick = nav.back, modifier = Modifier.size(48.dp).clip(ControlShape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
             Icon(Icons.Back, stringResource(R.string.store_back), modifier = Modifier.size(22.dp))
         }
     }
@@ -539,6 +553,9 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
     val installed = item.packages.first() in state.packages
     val launcher = launcherOf(item, installed, viewModel)
     val compact = isCompact()
+    // The actions beside the name need a tablet's width.
+    val stacked = LocalConfiguration.current.screenWidthDp < 840
+    val short = isShort()
     val catalog = item.catalog
     val colors = MaterialTheme.colorScheme
     val uri = LocalUriHandler.current
@@ -550,7 +567,7 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
                         SegmentedButton(
                             selected = useFlathub == flathub,
                             onClick = { useFlathub = flathub },
-                            shape = SegmentedButtonDefaults.itemShape(index, 2),
+                            shape = SegmentedButtonDefaults.itemShape(index, 2, ControlShape),
                         ) { Text(stringResource(if (flathub) R.string.store_source_flathub else R.string.store_vendor_debian)) }
                     }
                 }
@@ -565,7 +582,7 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "back") {
-            IconButton(onClick = nav.back, modifier = Modifier.size(48.dp).clip(CircleShape).background(colors.surfaceContainerLow)) {
+            IconButton(onClick = nav.back, modifier = Modifier.size(48.dp).clip(ControlShape).background(colors.surfaceContainerLow)) {
                 Icon(Icons.Back, stringResource(R.string.store_back), modifier = Modifier.size(22.dp))
             }
         }
@@ -579,9 +596,9 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
                         Text(by, fontSize = 15.sp, color = colors.onSurfaceVariant)
                         Text(stringResource(item.category.label), fontSize = 14.sp, color = colors.primary)
                     }
-                    if (!compact) actions()
+                    if (!stacked) actions()
                 }
-                if (compact) actions()
+                if (stacked) actions()
                 val summary = summaryOf(item)
                 if (summary.isNotEmpty()) Text(summary, fontSize = 17.sp, lineHeight = 24.sp)
             }
@@ -591,7 +608,7 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
             item(key = "shots") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(shots) { url ->
-                        Shot(url, item, state, viewModel, Modifier.height(if (compact) 200.dp else 280.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp)))
+                        Shot(url, item, state, viewModel, Modifier.height(if (short) 180.dp else if (compact) 200.dp else 280.dp).aspectRatio(16f / 9).clip(RowShape))
                     }
                 }
             }
@@ -688,8 +705,8 @@ private fun SearchField(value: String, hint: String, onChange: (String) -> Unit)
         modifier = Modifier.fillMaxWidth(),
         decorationBox = { field ->
             Row(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(colors.surfaceContainerHigh)
-                    .padding(start = 20.dp, end = 8.dp),
+                Modifier.fillMaxWidth().height(48.dp).clip(RowShape).background(colors.surfaceContainerHigh)
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -713,8 +730,8 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(if (selected) colors.secondaryContainer else Color.Transparent, label = "chip")
     Box(
-        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(background)
-            .then(if (selected) Modifier else Modifier.border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)))
+        Modifier.height(36.dp).clip(ControlShape).background(background)
+            .then(if (selected) Modifier else Modifier.border(1.dp, colors.outlineVariant, ControlShape))
             .clickable(onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -808,15 +825,15 @@ private fun StoreActions(
                 TextButton(onClick = { nav.remove(item) }) { Text(stringResource(R.string.store_remove)) }
             }
             if (launcher != null) {
-                FilledTonalButton(onClick = { launchApp(context, launcher, state.apps?.firstOrNull { it.id == launcher }) }, contentPadding = padding) {
+                FilledTonalButton(onClick = { launchApp(context, launcher, state.apps?.firstOrNull { it.id == launcher }) }, shape = ControlShape, contentPadding = padding) {
                     Text(stringResource(R.string.store_open))
                 }
             }
         }
-        job is StoreJob.Failed -> Button(onClick = { viewModel.storeInstall(item.key, item.packages) }, contentPadding = padding) {
+        job is StoreJob.Failed -> Button(onClick = { viewModel.storeInstall(item.key, item.packages) }, shape = ControlShape, contentPadding = padding) {
             Text(stringResource(R.string.action_retry))
         }
-        else -> Button(onClick = { viewModel.storeInstall(item.key, item.packages) }, contentPadding = padding) {
+        else -> Button(onClick = { viewModel.storeInstall(item.key, item.packages) }, shape = ControlShape, contentPadding = padding) {
             Text(stringResource(R.string.action_install))
         }
     }

@@ -1,5 +1,8 @@
 package app.droidnux.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
@@ -44,6 +47,15 @@ fun darkColors(context: Context, color: String = ThemeColor.saved(context)): Col
         FixedPalettes[color] ?: FixedPalettes.values.first()
     }
 
+/** Tighter corners than Material's own, for dialogs, menus, text fields and cards. */
+private val DroidNuxShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(18.dp),
+)
+
 /** DroidNux is dark-only, like MoonVibe. A new theme color fades in. */
 @Composable
 fun DroidNuxTheme(content: @Composable () -> Unit) {
@@ -73,5 +85,5 @@ fun DroidNuxTheme(content: @Composable () -> Unit) {
         outline = animated(target.outline),
         outlineVariant = animated(target.outlineVariant),
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors, shapes = DroidNuxShapes, content = content)
 }

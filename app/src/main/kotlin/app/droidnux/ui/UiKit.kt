@@ -1,5 +1,6 @@
 package app.droidnux.ui
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
@@ -31,13 +32,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Shapes and sizes of MoonVibe (docs/DESIGN.md there): rows 12 dp, cards 20 dp, dialogs 28 dp.
+// Squared-off corners: controls 10 dp, rows 12 dp, cards 16 dp. Dialogs and menus take theirs
+// from the theme's shapes (Theme.kt); buttons have to be handed [ControlShape].
+val ControlShape = RoundedCornerShape(10.dp)
 val RowShape = RoundedCornerShape(12.dp)
-val CardShape = RoundedCornerShape(20.dp)
+val CardShape = RoundedCornerShape(16.dp)
 
 /** A phone held upright: tighter margins, one column, buttons under their text. */
 @Composable
 fun isCompact(): Boolean = LocalConfiguration.current.screenWidthDp < 600
+
+/** A phone held sideways: wide, but with little height to spend on headers and pictures. */
+@Composable
+fun isShort(): Boolean = LocalConfiguration.current.screenHeightDp < 480
+
+/** Navigation on the side (a wide or sideways screen) instead of along the bottom. */
+@Composable
+fun useRail(): Boolean = LocalConfiguration.current.let { it.screenWidthDp >= 600 || it.screenWidthDp > it.screenHeightDp }
+
+/**
+ * Whether the pane around a row is too narrow for a button beside its text. Null: no pane
+ * has said, and the screen decides ([isCompact]).
+ */
+val LocalNarrowPane = compositionLocalOf<Boolean?> { null }
 
 /** Section title: upper case, accent color, 12 sp. */
 @Composable
@@ -69,7 +86,7 @@ fun InfoRow(
     action: (@Composable () -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    val compact = isCompact()
+    val stacked = LocalNarrowPane.current ?: isCompact()
     val background by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         label = "row",
@@ -77,11 +94,11 @@ fun InfoRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = if (isShort()) 56.dp else 64.dp)
             .clip(RowShape)
             .background(background)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = if (isShort()) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -90,9 +107,9 @@ fun InfoRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             if (text != null) Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            if (compact && action != null) Box(Modifier.padding(top = 8.dp)) { action() }
+            if (stacked && action != null) Box(Modifier.padding(top = 8.dp)) { action() }
         }
-        if (!compact && action != null) action()
+        if (!stacked && action != null) action()
         trailing()
     }
 }
