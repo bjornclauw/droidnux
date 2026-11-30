@@ -57,14 +57,14 @@ object DesktopHost {
             val rootfs = Container(app).installer.rootfsDir(Distro.DEBIAN_TRIXIE)
             val started = DisplayServer.start(rootfs, desktopWidth, desktopHeight)
             Log.i(TAG, "display server ${if (started) "started" else "failed to start"} at ${desktopWidth}x$desktopHeight")
-            if (started) {
-                // A monitor is not a phone: KWin's output scale starts at 100%.
-                DisplayServer.setScale(1f)
-                DesktopSessionService.start(app, DesktopSettings.load(app).xkbLayout(), external = true)
-            }
+            if (started) DesktopSessionService.start(app, DesktopSettings.load(app).xkbLayout(), external = true)
         } else {
             DisplayServer.resize(desktopWidth, desktopHeight)
         }
+        // A monitor is not a phone: KWin's output scale is 100%, whatever the phone
+        // desktop last asked for. KWin keeps that scale across sessions, and the
+        // display server survives a switch, so it has to be reset every attach.
+        if (DisplayServer.running) DisplayServer.setScale(1f)
         Presenter.attach(surface, refreshRate, refreshRate)
         Presenter.setLatchPaced(true)
         DisplayServer.redraw()
