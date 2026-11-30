@@ -231,6 +231,10 @@ void dnx_wl_surface_on_frame(void) {
 void dnx_wl_surface_on_latch(void) {
     frame_sent = false;
     if (shown && shown->damage.count > 0) present_shown();
+    /* External presentation: this is the display's own vsync. Give KWin its next
+     * frame now, so it draws for the following latch instead of racing the
+     * phone's faster Choreographer. */
+    if (dnx_presenter_latch_paced()) dnx_wl_surface_on_frame();
 }
 
 void dnx_wl_surface_redraw(void) {

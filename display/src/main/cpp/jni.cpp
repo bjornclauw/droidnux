@@ -140,6 +140,11 @@ Java_app_droidnux_display_Presenter_nativeSetDisplayRefreshRate(JNIEnv*, jclass,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_app_droidnux_display_Presenter_nativeSetLatchPaced(JNIEnv*, jclass, jboolean paced) {
+    dnx_presenter_set_latch_paced(paced);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_app_droidnux_display_Presenter_nativeSetCursorVisible(JNIEnv*, jclass, jboolean visible) {
     dnx_presenter_set_cursor_visible(visible);
 }

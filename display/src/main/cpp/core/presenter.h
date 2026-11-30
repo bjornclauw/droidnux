@@ -72,6 +72,8 @@ bool dnx_presenter_present_buffer(AHardwareBuffer* buffer, uint32_t width, uint3
 void dnx_presenter_set_cursor(const uint32_t* rgba, uint32_t width, uint32_t height, int32_t xhot, int32_t yhot);
 void dnx_presenter_move_cursor(int32_t x, int32_t y);
 void dnx_presenter_set_cursor_visible(bool visible);
+/* Applies the cursor held back while a frame transaction was pending. */
+void dnx_presenter_flush_cursor(void);
 /* Where the cursor's hotspot is, in framebuffer pixels (the app keeps it above the soft keyboard). */
 int32_t dnx_presenter_cursor_y(void);
 
@@ -81,6 +83,11 @@ void dnx_presenter_request_vsync(void);
 
 /* The display's refresh rate changed (Hz): the next output state announces it. */
 void dnx_presenter_set_display_refresh_rate(float display_refresh_rate);
+
+/* Frames are paced by the display's latch instead of the phone's Choreographer
+ * (the external presentation). Set after attach. */
+void dnx_presenter_set_latch_paced(bool paced);
+bool dnx_presenter_latch_paced(void);
 
 /* Refresh rate of the display the surface is on, in Hz (60 until known). */
 int dnx_presenter_refresh_rate(void);

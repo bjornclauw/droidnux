@@ -16,6 +16,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/timerfd.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -94,6 +95,10 @@ uint32_t dnx_wl_now_ms(void) {
 /* Vsync thread: wake the compositor thread. */
 static atomic_llong vsync_ns;
 
+/* Sends the output mode again if the display rate changed (the monitor's latch
+ * path has no Choreographer tick to notice it). */
+static void refresh_output_rate(void);
+
 static void on_vsync(int64_t frame_time_ns, void* data) {
     (void) data;
     atomic_store(&vsync_ns, frame_time_ns);
@@ -102,6 +107,45 @@ static void on_vsync(int64_t frame_time_ns, void* data) {
 
 /* Binder thread: Android latched our last frame. */
 static int latch_fd = -1;
+
+/* External presentation: a display-rate tick only for the first frame or an idle
+ * one. Every presented frame's latch sends the next callback, so the phone's
+ * Choreographer never drives the external desktop. */
+static int frame_timer_fd = -1;
+static bool frame_timer_armed;
+
+static void disarm_frame_timer(void) {
+    if (frame_timer_fd < 0 || !frame_timer_armed) return;
+    struct itimerspec zero = {0};
+    timerfd_settime(frame_timer_fd, 0, &zero, NULL);
+    frame_timer_armed = false;
+}
+
+static void arm_frame_timer(int intervals) {
+    if (frame_timer_fd < 0 || frame_timer_armed) return;
+    int hz = dnx_presenter_refresh_rate();
+    if (hz <= 0) hz = 60;
+    struct itimerspec spec = {0};
+    spec.it_value.tv_nsec = 1000000000LL * intervals / hz;
+    if (spec.it_value.tv_nsec <= 0) spec.it_value.tv_nsec = 1;
+    if (timerfd_settime(frame_timer_fd, 0, &spec, NULL) == 0) frame_timer_armed = true;
+}
+
+static int on_frame_timer(int fd, uint32_t mask, void* data) {
+    (void) mask;
+    (void) data;
+    uint64_t expirations;
+    read(fd, &expirations, sizeof(expirations));
+    frame_timer_armed = false;
+    if (!dnx_presenter_latch_paced()) return 0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    atomic_store(&vsync_ns, (int64_t) ts.tv_sec * 1000000000LL + ts.tv_nsec);
+    dnx_wl_surface_on_frame();
+    dnx_presenter_flush_cursor();
+    refresh_output_rate();
+    return 0;
+}
 
 static void on_latch(void* data) {
     (void) data;
@@ -113,7 +157,15 @@ static int on_latch_fd(int fd, uint32_t mask, void* data) {
     (void) data;
     eventfd_t count;
     eventfd_read(fd, &count);
+    /* The latch is the display's own tick: the timer armed for this frame is
+     * no longer needed. */
+    disarm_frame_timer();
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    atomic_store(&vsync_ns, (int64_t) ts.tv_sec * 1000000000LL + ts.tv_nsec);
     dnx_wl_surface_on_latch();
+    dnx_presenter_flush_cursor();
+    refresh_output_rate();
     return 0;
 }
 
@@ -126,6 +178,13 @@ void dnx_wl_request_frame(void) {
      * no vsync, so KWin and its clients wait instead of drawing for nothing.
      * The redraw when the window is back starts the frames again. */
     if (!dnx_presenter_attached()) return;
+    if (dnx_presenter_latch_paced()) {
+        /* The external display's latch sends KWin's next frame; a display-rate
+         * timer covers the first frame and a stalled latch. The phone's
+         * Choreographer is not used at all here. */
+        arm_frame_timer(dnx_presenter_frame_pending() ? 3 : 1);
+        return;
+    }
     if (!atomic_exchange(&vsync_requested, true)) dnx_presenter_request_vsync();
 }
 
@@ -141,10 +200,7 @@ static int on_vsync_fd(int fd, uint32_t mask, void* data) {
     atomic_store(&vsync_requested, false);
     /* The presenter learns the display's rate after the first frames:
      * nested compositors pace themselves by the announced mode. */
-    if (dnx_presenter_refresh_rate() != announced_refresh_rate) {
-        struct wl_resource* output;
-        wl_resource_for_each(output, &outputs) send_output_state(output);
-    }
+    refresh_output_rate();
     dnx_wl_surface_on_frame();
     return 0;
 }
@@ -158,8 +214,7 @@ static void output_release(struct wl_client* client, struct wl_resource* resourc
 
 static const struct wl_output_interface output_impl = {.release = output_release};
 
-static void send_output_state(struct wl_resource* output) {
-    wl_output_send_geometry(output, 0, 0, 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "DroidNux", "Android",
+static void send_output_state(struct wl_resource* output) {    wl_output_send_geometry(output, 0, 0, 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "DroidNux", "Android",
                             WL_OUTPUT_TRANSFORM_NORMAL);
     announced_refresh_rate = dnx_presenter_refresh_rate();
     log(INFO, "output mode %dx%d at %d Hz", dnx_wl_width, dnx_wl_height, announced_refresh_rate);
@@ -170,6 +225,12 @@ static void send_output_state(struct wl_resource* output) {
     if (version >= WL_OUTPUT_NAME_SINCE_VERSION) wl_output_send_name(output, "DROIDNUX-1");
     if (version >= WL_OUTPUT_DESCRIPTION_SINCE_VERSION) wl_output_send_description(output, "DroidNux desktop");
     if (version >= WL_OUTPUT_DONE_SINCE_VERSION) wl_output_send_done(output);
+}
+
+static void refresh_output_rate(void) {
+    if (dnx_presenter_refresh_rate() == announced_refresh_rate) return;
+    struct wl_resource* output;
+    wl_resource_for_each(output, &outputs) send_output_state(output);
 }
 
 static void output_unbind(struct wl_resource* resource) {
@@ -481,7 +542,9 @@ bool dnx_wl_start(const dnx_wl_config* config) {
 
     if (pipe2(event_pipe, O_CLOEXEC | O_NONBLOCK) != 0 ||
         (vsync_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0 ||
-        (latch_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0 || !(dnx_wl_display = wl_display_create())) {
+        (latch_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) < 0 ||
+        (frame_timer_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)) < 0 ||
+        !(dnx_wl_display = wl_display_create())) {
         log(ERROR, "setup: %s", strerror(errno));
         running = false;
         return false;
@@ -504,6 +567,7 @@ bool dnx_wl_start(const dnx_wl_config* config) {
     dnx_presenter_set_vsync_callback(on_vsync, NULL);
     wl_event_loop_add_fd(loop, latch_fd, WL_EVENT_READABLE, on_latch_fd, NULL);
     dnx_presenter_set_latch_callback(on_latch, NULL);
+    wl_event_loop_add_fd(loop, frame_timer_fd, WL_EVENT_READABLE, on_frame_timer, NULL);
 
     wl_display_init_shm(dnx_wl_display); /* ARGB8888 and XRGB8888: the presenter's BGRX */
     wl_list_init(&outputs);

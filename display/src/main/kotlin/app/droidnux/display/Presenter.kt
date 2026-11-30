@@ -27,6 +27,9 @@ object Presenter {
     /** The display's mode or refresh rate changed: the nested output follows it. */
     fun setDisplayRefreshRate(refreshRate: Float) = nativeSetDisplayRefreshRate(refreshRate)
 
+    /** The external presentation paces frames by the display's latch, not the phone's vsync. */
+    fun setLatchPaced(paced: Boolean) = nativeSetLatchPaced(paced)
+
     /** Shows or hides the X cursor layer (hidden while the touchscreen drives the pointer). */
     fun setCursorVisible(visible: Boolean) = nativeSetCursorVisible(visible)
 
@@ -45,6 +48,7 @@ object Presenter {
     @JvmStatic private external fun nativeAttach(surface: Surface, maxRefreshRate: Float, displayRefreshRate: Float)
     @JvmStatic private external fun nativeDetach()
     @JvmStatic private external fun nativeSetDisplayRefreshRate(refreshRate: Float)
+    @JvmStatic private external fun nativeSetLatchPaced(paced: Boolean)
     @JvmStatic private external fun nativeSetCursorVisible(visible: Boolean)
     @JvmStatic private external fun nativeCursorY(): Int
     @JvmStatic private external fun nativeFrameCount(): Long

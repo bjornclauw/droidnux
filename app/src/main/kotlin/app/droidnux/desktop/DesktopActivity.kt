@@ -413,6 +413,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
             display?.supportedModes?.maxOf { it.refreshRate } ?: 0f,
             display?.refreshRate ?: 0f,
         )
+        Presenter.setLatchPaced(false)
         resizeDesktop()
     }
 

@@ -66,6 +66,7 @@ object DesktopHost {
             DisplayServer.resize(desktopWidth, desktopHeight)
         }
         Presenter.attach(surface, refreshRate, refreshRate)
+        Presenter.setLatchPaced(true)
         DisplayServer.redraw()
     }
 

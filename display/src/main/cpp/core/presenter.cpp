@@ -361,6 +361,12 @@ public:
         flushCursorLocked();
     }
 
+    /** The next frame latched (or a display tick): apply the cursor that was held back. */
+    void flushCursor() {
+        std::lock_guard lock(mutex_);
+        flushCursorLocked();
+    }
+
     uint64_t frameCount() const { return frameCount_.load(); }
 
     /** Current refresh rate of the display the surface is on, 0 when not known. */
@@ -370,6 +376,13 @@ public:
     void setDisplayRefreshRate(float refreshRate) {
         displayRefreshRate_ = refreshRate > 0 ? static_cast<int>(refreshRate + 0.5f) : 0;
     }
+
+    /** External presentation: the display's latch, not the phone's Choreographer, paces frames. */
+    void setLatchPaced(bool paced) {
+        latchPaced_ = paced;
+        LOGI("latch paced %s", paced ? "on" : "off");
+    }
+    bool latchPaced() const { return latchPaced_.load(); }
 
     // A frame SurfaceFlinger has not latched yet: one more now would land on
     // the same vsync and replace it. A commit that never comes (the surface
@@ -580,6 +593,11 @@ private:
 
     void flushCursorLocked() {
         if (surface_ == nullptr || !cursorDirty_) return;
+        /* A frame transaction is on its way to SurfaceFlinger. A cursor-only
+         * transaction now can make it compose the buffer before that frame, which
+         * is the desktop behind a fading logout screen. The latch applies the
+         * cursor after the frame instead. */
+        if (framePending()) return;
         ASurfaceTransaction* t = ASurfaceTransaction_create();
         auto* completion = new Completion{this, generation_};
         applyCursorLocked(t, completion);
@@ -665,6 +683,7 @@ private:
     ASurfaceControl* cursorSurface_ = nullptr;
     float maxRefreshRate_ = 0;  // Hz, 0: unknown (no vote)
     std::atomic<int> displayRefreshRate_{0};  // Hz of the surface's display, 0: unknown
+    std::atomic<bool> latchPaced_{false};      // external: the display's latch paces frames
     int32_t windowWidth_ = 0;
     int32_t windowHeight_ = 0;
     uint64_t generation_ = 0;
@@ -725,6 +744,8 @@ bool dnx_presenter_attached(void) { return presenter().attached(); }
 void dnx_presenter_set_display_refresh_rate(float display_refresh_rate) {
     presenter().setDisplayRefreshRate(display_refresh_rate);
 }
+void dnx_presenter_set_latch_paced(bool paced) { presenter().setLatchPaced(paced); }
+bool dnx_presenter_latch_paced(void) { return presenter().latchPaced(); }
 
 bool dnx_presenter_present(const void* pixels, uint32_t width, uint32_t height, uint32_t stride_bytes,
                            dnx_pixel_format format, const dnx_box* rects, int rect_count) {
@@ -741,6 +762,7 @@ void dnx_presenter_set_cursor(const uint32_t* rgba, uint32_t width, uint32_t hei
 }
 void dnx_presenter_move_cursor(int32_t x, int32_t y) { presenter().moveCursor(x, y); }
 void dnx_presenter_set_cursor_visible(bool visible) { presenter().setCursorVisible(visible); }
+void dnx_presenter_flush_cursor(void) { presenter().flushCursor(); }
 int32_t dnx_presenter_cursor_y(void) { return presenter().cursorY(); }
 
 void dnx_presenter_set_vsync_callback(dnx_vsync_callback callback, void* data) {
