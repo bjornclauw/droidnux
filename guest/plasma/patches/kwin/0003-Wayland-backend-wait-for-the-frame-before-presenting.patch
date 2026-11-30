@@ -1,0 +1,39 @@
+Subject: [PATCH] Wayland backend: wait for the frame before presenting
+
+KGSL attaches no implicit fence, and the nested compositor cannot tell when
+KWin's GPU work is done: Android could latch the output while it was still
+being drawn, showing the logout screen's wallpaper without its overlay for a
+frame. Flush, then wait for the frame before the buffer is handed over.
+---
+diff --git a/src/backends/wayland/wayland_egl_backend.cpp b/src/backends/wayland/wayland_egl_backend.cpp
+index 9576b62..cd6466e 100644
+--- a/src/backends/wayland/wayland_egl_backend.cpp
++++ b/src/backends/wayland/wayland_egl_backend.cpp
+@@ -100,8 +100,11 @@ bool WaylandEglPrimaryLayer::doEndFrame(const QRegion &renderedRegion, const QRe
+ {
+     m_query->end();
+     frame->addRenderTimeQuery(std::move(m_query));
+-    // Flush rendering commands to the dmabuf.
+-    glFlush();
++    // KGSL has no implicit fence: the compositor cannot tell when the GPU is
++    // done, so it could latch this buffer while it is still being drawn (the
++    // logout screen showed its wallpaper without the overlay for a frame).
++    // Wait for the frame before handing the buffer over.
++    glFinish();
+     EGLNativeFence releaseFence{m_backend->eglDisplayObject()};
+ 
+     static_cast<WaylandOutput *>(m_output)->setPrimaryBuffer(m_backend->backend()->importBuffer(m_buffer->buffer()));
+@@ -198,8 +201,11 @@ bool WaylandEglCursorLayer::doEndFrame(const QRegion &renderedRegion, const QReg
+     if (frame) {
+         frame->addRenderTimeQuery(std::move(m_query));
+     }
+-    // Flush rendering commands to the dmabuf.
+-    glFlush();
++    // KGSL has no implicit fence: the compositor cannot tell when the GPU is
++    // done, so it could latch this buffer while it is still being drawn (the
++    // logout screen showed its wallpaper without the overlay for a frame).
++    // Wait for the frame before handing the buffer over.
++    glFinish();
+ 
+     wl_buffer *buffer = m_backend->backend()->importBuffer(m_buffer->buffer());
+     Q_ASSERT(buffer);
