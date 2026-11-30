@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -36,6 +37,7 @@ import kotlin.math.roundToInt
 object ExternalDesktop : CapturedTouchpad.Input {
 
     private const val TAG = "DroidNux.External"
+    private const val SHOW_RETRY_MS = 500L
 
     private val handler = Handler(Looper.getMainLooper())
     private var activity: Activity? = null
@@ -50,6 +52,8 @@ object ExternalDesktop : CapturedTouchpad.Input {
     /** The user stopped the session: no automatic start again until the monitor is replugged or they start it. */
     private var stopped = false
     private var launch: String? = null
+    /** Failed presentation attempts since the last success. */
+    private var showRetries = 0
 
     /** The presentation's surface and size, to attach again when the desktop process comes back. */
     private var lastSurface: Surface? = null
@@ -93,6 +97,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
         displays?.unregisterDisplayListener(displayListener)
         displays = null
         dismiss()
+        releasePhoneRefresh()
         captureView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         captureView = null
         unbind()
@@ -169,6 +174,8 @@ object ExternalDesktop : CapturedTouchpad.Input {
             next.show()
             presentation = next
             active = true
+            showRetries = 0
+            requestPhoneRefresh(display.refreshRate)
             Log.i(TAG, "desktop on ${display.name}")
             // The window may not have the focus in this same frame; onWindowFocus retries.
             handler.post { captureMouse() }
@@ -177,6 +184,10 @@ object ExternalDesktop : CapturedTouchpad.Input {
             // The display went away, or the system refuses a presentation on it.
             Log.w(TAG, "cannot show the desktop on ${display.name}: $e")
             runCatching { next.dismiss() }
+            // A replug can leave the first window add racing the new display: try again.
+            if (showRetries++ < 2 && display.isValid) {
+                handler.postDelayed({ if (presentation == null) show() }, SHOW_RETRY_MS)
+            }
         }
     }
 
@@ -187,7 +198,50 @@ object ExternalDesktop : CapturedTouchpad.Input {
         active = false
         lastSurface = null
         releaseMouse()
+        releasePhoneRefresh()
         runCatching { current.dismiss() }
+    }
+
+    /**
+     * The host's vsync comes from the phone's display, so while the desktop is on a
+     * monitor the phone screen is asked to run at (or as close as it has to) the
+     * monitor's rate. The nested compositor then shares the monitor's cadence instead
+     * of producing frames between its own.
+     */
+    private fun requestPhoneRefresh(targetHz: Float) {
+        if (targetHz <= 0f) return
+        val activity = activity ?: return
+        val display = displays?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val current = display.mode
+        val sameSize = display.supportedModes.filter {
+            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }
+        // Exact match first, then a whole multiple (2x, 3x), then a divisor (half),
+        // then the closest rate. That avoids the 90-on-60 (1.5x) cadence.
+        val mode = sameSize.minByOrNull { score(it.refreshRate, targetHz) } ?: return
+        if (activity.window.attributes.preferredDisplayModeId == mode.modeId) return
+        activity.window.attributes = activity.window.attributes.apply { preferredDisplayModeId = mode.modeId }
+        Log.i(TAG, "phone display prefers mode ${mode.modeId} at ${mode.refreshRate} Hz (monitor $targetHz Hz)")
+        handler.postDelayed({
+            val actual = displays?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 0f
+            Log.i(TAG, "phone display runs at $actual Hz (asked ${mode.refreshRate} for $targetHz)")
+        }, 1000)
+    }
+
+    private fun score(hz: Float, target: Float): Float {
+        val ratio = hz / target
+        val whole = abs(ratio - ratio.roundToInt())
+        // A lower-than-target integer divisor is a valid but less smooth choice.
+        val divisorPenalty = if (hz < target) 100f else 0f
+        return whole * 1000f + divisorPenalty + abs(hz - target)
+    }
+
+    /** The desktop is gone: the phone screen takes its own refresh rate again. */
+    private fun releasePhoneRefresh() {
+        val activity = activity ?: return
+        if (activity.window.attributes.preferredDisplayModeId == 0) return
+        activity.window.attributes = activity.window.attributes.apply { preferredDisplayModeId = 0 }
+        Log.i(TAG, "phone display mode released")
     }
 
     private fun sendLaunch() {
@@ -255,6 +309,8 @@ object ExternalDesktop : CapturedTouchpad.Input {
                 if (!has) {
                     mouseCaptured = false
                     mouseButtons.releaseAll()
+                    // Focus changes can cost the capture; take it back while the desktop is up.
+                    if (active) handler.post { captureMouse() }
                 }
             },
         ).also {
@@ -310,6 +366,9 @@ object ExternalDesktop : CapturedTouchpad.Input {
         if (!event.isFromSource(InputDevice.SOURCE_MOUSE) &&
             !event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         ) return false
+        // The capture can be lost when the window changes focus: take it back on the
+        // first mouse event, as XDesk does, so the phone's pointer disappears again.
+        captureMouse()
         setCursorVisible(true)
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
@@ -350,6 +409,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
             display = current
             monitor = describe(current)
             bridge { it.setDisplayRefreshRate(current.refreshRate) }
+            requestPhoneRefresh(current.refreshRate)
         }
 
         override fun onDisplayRemoved(displayId: Int) {
@@ -366,8 +426,16 @@ object ExternalDesktop : CapturedTouchpad.Input {
     private fun findDisplay() {
         val manager = displays ?: return
         val found = manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
-        if (found?.displayId == display?.displayId) return
+            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && !it.isInternal }
+        if (found != null && found.displayId == display?.displayId) {
+            // A replug can keep the id but replace the Display object; keep the fresh one.
+            display = found
+            if (presentation?.display?.isValid == false) {
+                dismiss()
+                show()
+            }
+            return
+        }
         display = found
         connected = found != null
         monitor = describe(found)
