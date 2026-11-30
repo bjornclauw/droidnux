@@ -270,6 +270,11 @@ Java_app_droidnux_display_DisplayServer_nativeRunning(JNIEnv*, jclass) {
     return dnx_wl_running() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_app_droidnux_display_DisplayServer_nativeFrameSyncMode(JNIEnv*, jclass) {
+    return dnx_wl_frame_sync_mode();
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_app_droidnux_display_DisplayServer_nativeResize(JNIEnv*, jclass, jint width, jint height) {
     dnx_wl_resize(width, height);

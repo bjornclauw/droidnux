@@ -29,6 +29,9 @@ object DisplayServer {
     /** Repaints the whole desktop, e.g. right after [Presenter.attach]. */
     fun redraw() = nativeRedraw()
 
+    /** 0 unknown, 1 the last external frame used an acquire fence, 2 it used the one-latch hold. */
+    fun frameSyncMode(): Int = nativeFrameSyncMode()
+
     /** Physical key by evdev keycode (Android KeyEvent.scanCode). */
     fun key(evdevKeycode: Int, down: Boolean) = nativeKey(evdevKeycode, down)
 
@@ -97,6 +100,7 @@ object DisplayServer {
     @JvmStatic private external fun nativeSnapshot(width: Int, height: Int): IntArray?
     @JvmStatic private external fun nativeStart(tmpDir: String, display: Int, width: Int, height: Int): Boolean
     @JvmStatic private external fun nativeRunning(): Boolean
+    @JvmStatic private external fun nativeFrameSyncMode(): Int
     @JvmStatic private external fun nativeResize(width: Int, height: Int)
     @JvmStatic private external fun nativeRedraw()
     @JvmStatic private external fun nativeKey(keycode: Int, down: Boolean)

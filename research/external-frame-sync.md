@@ -87,7 +87,9 @@ zero-tradeoff path is:
    `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` (flags `DMA_BUF_SYNC_READ`) and pass the
    returned fd to `ASurfaceTransaction_setBuffer()` instead of `-1`.
 2. If export returns no fence, keep the one-frame hold (or a bounded CPU wait)
-   as the fallback, with a one-time log like DroidDeck's.
+   as the fallback, with a one-time log like DroidDeck's. Implemented: the host
+   holds exactly one latch only when the dma-buf has no fence, and the touchpad
+   tab shows `fence` or `hold` next to the monitor's mode.
 3. This was enough on the test device: the external KWin dma-buf exported a
    fence, so KWin did not need to attach `EGLNativeFence` explicitly and no
    guest component build was required. On another driver/version where export

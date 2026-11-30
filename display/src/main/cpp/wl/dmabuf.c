@@ -134,27 +134,25 @@ static bool present_copy(struct dnx_wl_dmabuf* b, const dnx_box* rects, int coun
     return ok;
 }
 
-bool dnx_wl_dmabuf_present(struct dnx_wl_dmabuf* b, const dnx_box* rects, int count) {
-    if (!b->hardware_buffer) return present_copy(b, rects, count);
-    /* KGSL attaches no implicit fence itself, but the guest's driver may already
-     * have put the frame's fence on the dma-buf. Hand it to SurfaceFlinger,
-     * which then waits for the GPU instead of latching a half-drawn frame; -1
-     * when there is none. */
-    int fence = -1;
-    if (b->fd >= 0) {
-        struct dma_buf_export_sync_file exp = {.flags = DMA_BUF_SYNC_READ, .fd = -1};
-        int err = 0;
-        if (ioctl(b->fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &exp) == 0 && exp.fd >= 0) {
-            fence = exp.fd;
-        } else {
-            err = errno;
-        }
-        static int fences, no_fences;
-        if (fence >= 0) {
-            if (fences++ == 0) log(INFO, "frame fence from the dma-buf (%dx%d)", b->width, b->height);
-        } else if (no_fences++ == 0) {
-            log(WARN, "no frame fence on the dma-buf (%dx%d): %s", b->width, b->height, strerror(err));
-        }
+int dnx_wl_dmabuf_acquire_fence(struct dnx_wl_dmabuf* b) {
+    if (b->fd < 0) return -1;
+    struct dma_buf_export_sync_file exp = {.flags = DMA_BUF_SYNC_READ, .fd = -1};
+    int err = 0;
+    if (ioctl(b->fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &exp) == 0 && exp.fd >= 0) {
+        static int fences;
+        if (fences++ == 0) log(INFO, "frame fence from the dma-buf (%dx%d)", b->width, b->height);
+        return exp.fd;
+    }
+    err = errno;
+    static int no_fences;
+    if (no_fences++ == 0) log(WARN, "no frame fence on the dma-buf (%dx%d): %s", b->width, b->height, strerror(err));
+    return -1;
+}
+
+bool dnx_wl_dmabuf_present(struct dnx_wl_dmabuf* b, int fence, const dnx_box* rects, int count) {
+    if (!b->hardware_buffer) {
+        if (fence >= 0) close(fence);
+        return present_copy(b, rects, count);
     }
     b->holds++;
     if (dnx_presenter_present_buffer(b->hardware_buffer, (uint32_t) b->width, (uint32_t) b->height, fence,

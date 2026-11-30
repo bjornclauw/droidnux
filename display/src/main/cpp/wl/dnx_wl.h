@@ -33,6 +33,10 @@ void dnx_wl_resize(int width, int height);
 /* Repaints everything at the next vsync, e.g. after the surface was recreated. */
 void dnx_wl_redraw(void);
 
+/* How the last external frame reached Android: 0 unknown, 1 acquire fence,
+ * 2 the one-latch hold (the buffer had no fence). */
+int dnx_wl_frame_sync_mode(void);
+
 /* The desktop scaled to width x height (ARGB), for the home screen's thumbnail.
  * Waits up to half a second for the compositor thread; false without a window. */
 bool dnx_wl_snapshot(uint32_t* pixels, int width, int height);

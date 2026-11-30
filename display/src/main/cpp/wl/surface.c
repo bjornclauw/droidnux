@@ -7,9 +7,11 @@
  */
 #include <android/log.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <wayland-server-protocol.h>
 
 #include "private.h"
@@ -35,6 +37,8 @@ static struct wl_list held_feedbacks;  /* those of a frame waiting for the next 
 static bool frame_sent;                /* a frame went to the presenter since the last vsync */
 static bool quick_answered;            /* an empty commit was answered at once since the last vsync */
 static struct dnx_wl_surface* shown;
+/* How the last external frame reached Android: 0 unknown, 1 acquire fence, 2 one-latch hold. */
+static atomic_int frame_sync_mode;
 
 struct dnx_wl_surface* dnx_wl_shown_surface(void) {
     return shown;
@@ -118,7 +122,8 @@ static bool present_shown(void) {
 
     bool ok;
     if (dmabuf) {
-        ok = dnx_wl_dmabuf_present(dmabuf, rects, count);
+        ok = dnx_wl_dmabuf_present(dmabuf, s->frame_fence, rects, count);
+        s->frame_fence = -1;
     } else {
         wl_shm_buffer_begin_access(shm);
         ok = dnx_presenter_present(wl_shm_buffer_get_data(shm), (uint32_t) s->width, (uint32_t) s->height,
@@ -137,6 +142,10 @@ static bool present_shown(void) {
 
 static void set_shown(struct dnx_wl_surface* s) {
     if (s == shown) return;
+    if (shown && shown->frame_fence >= 0) {
+        close(shown->frame_fence);
+        shown->frame_fence = -1;
+    }
     shown = s;
     if (s) {
         damage_all(s);
@@ -235,6 +244,10 @@ void dnx_wl_surface_on_latch(void) {
      * frame now, so it draws for the following latch instead of racing the
      * phone's faster Choreographer. */
     if (dnx_presenter_latch_paced()) dnx_wl_surface_on_frame();
+}
+
+int dnx_wl_frame_sync_mode(void) {
+    return atomic_load(&frame_sync_mode);
 }
 
 void dnx_wl_surface_redraw(void) {
@@ -674,10 +687,27 @@ static void surface_commit(struct wl_client* client, struct wl_resource* resourc
 
     if (s->role == DNX_WL_ROLE_XDG && s->xdg) xdg_commit(s->xdg);
     if (s->role == DNX_WL_ROLE_CURSOR) dnx_wl_seat_cursor_committed(s);
+    struct dnx_wl_dmabuf* frame_dmabuf = NULL;
+    if (s == shown && s->damage.count > 0) {
+        frame_dmabuf = dnx_wl_dmabuf_get(s->buffer);
+        int fence = frame_dmabuf ? dnx_wl_dmabuf_acquire_fence(frame_dmabuf) : -1;
+        if (s->frame_fence >= 0) close(s->frame_fence);
+        s->frame_fence = fence;
+        if (dnx_presenter_latch_paced() && frame_dmabuf) {
+            atomic_store(&frame_sync_mode, fence >= 0 ? 1 : 2);
+        }
+    }
     bool presented = false, held = false;
     if (s == shown && s->damage.count > 0) {
-        presented = present_shown();
-        held = !presented && s->damage.count > 0;
+        if (dnx_presenter_latch_paced() && frame_dmabuf && s->frame_fence < 0) {
+            /* No fence to hand over: hold the frame for the display's next
+             * latch, so Android does not latch a half-drawn frame. */
+            held = true;
+            dnx_wl_request_frame();
+        } else {
+            presented = present_shown();
+            held = !presented && s->damage.count > 0;
+        }
     }
     /* A commit of the shown surface with nothing new (KWin ends a frame cycle
      * so, when a client asked for a frame callback and drew nothing yet) is
@@ -755,6 +785,7 @@ static void surface_destroyed(struct wl_resource* resource) {
     }
     if (shown == s) set_shown(NULL);
     dnx_wl_seat_surface_destroyed(s);
+    if (s->frame_fence >= 0) close(s->frame_fence);
     if (s->buffer) release_buffer(s->buffer);
     set_buffer(&s->buffer, &s->buffer_destroy, NULL);
     set_buffer(&s->pending_buffer, &s->pending_buffer_destroy, NULL);
@@ -825,6 +856,7 @@ static void compositor_create_surface(struct wl_client* client, struct wl_resour
     s->pending_buffer_destroy.notify = on_pending_buffer_destroy;
     s->buffer_destroy.notify = on_buffer_destroy;
     s->pending_scale = s->scale = 1;
+    s->frame_fence = -1;
     wl_list_init(&s->pending_frames);
     wl_list_init(&s->pending_feedbacks);
     wl_resource_set_implementation(s->resource, &surface_impl, s, surface_destroyed);

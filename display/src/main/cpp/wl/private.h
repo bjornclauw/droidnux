@@ -41,6 +41,8 @@ struct dnx_wl_surface {
     int32_t width, height;
     /* What the presenter has not shown yet (shown surface only). */
     struct dnx_wl_damage damage;
+    /* The pending frame's acquire fence from the dma-buf, -1 when it has none. */
+    int frame_fence;
 
     /* wl_surface.set_buffer_scale. */
     int32_t pending_scale, scale;
@@ -73,8 +75,10 @@ void dnx_wl_dmabuf_unuse(struct dnx_wl_dmabuf* buffer);
 /* Its pixels from a CPU mapping (fourcc format), or NULL; end_read after a non-NULL one. */
 const uint8_t* dnx_wl_dmabuf_begin_read(struct dnx_wl_dmabuf* buffer, uint32_t* format, uint32_t* stride);
 void dnx_wl_dmabuf_end_read(struct dnx_wl_dmabuf* buffer);
+/* The buffer's current GPU fence as a sync file, or -1 when it has none. */
+int dnx_wl_dmabuf_acquire_fence(struct dnx_wl_dmabuf* buffer);
 /* Shows it as the desktop; false if the presenter cannot take it yet. */
-bool dnx_wl_dmabuf_present(struct dnx_wl_dmabuf* buffer, const dnx_box* rects, int count);
+bool dnx_wl_dmabuf_present(struct dnx_wl_dmabuf* buffer, int fence, const dnx_box* rects, int count);
 /* A presenter event for it, on the compositor thread. */
 void dnx_wl_dmabuf_on_presenter_event(struct dnx_wl_dmabuf* buffer, bool released);
 
@@ -103,6 +107,8 @@ struct dnx_wl_surface* dnx_wl_shown_surface(void);
 void dnx_wl_surface_on_frame(void);
 /* Android latched the last frame: a held one goes now. */
 void dnx_wl_surface_on_latch(void);
+/* How the last external frame reached Android: 0 unknown, 1 acquire fence, 2 one-latch hold. */
+int dnx_wl_frame_sync_mode(void);
 /* Full repaint of the shown surface. */
 void dnx_wl_surface_redraw(void);
 /* The shown surface scaled to width x height (ARGB), false without one. */
