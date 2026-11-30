@@ -38,8 +38,9 @@ one-frame hold disabled. No guest (KWin) patch was needed; the reverted
   `WaylandEglPrimaryLayer::doEndFrame()` calls `glFlush()`, creates an
   `EGLNativeFence`, then `setPrimaryBuffer()`/`present()` without waiting or
   attaching the fence to the buffer. The cursor layer has the same pattern.
-- Local project code: `display/src/main/cpp/core/presenter.cpp:291-293` passes
-  `-1` to `ASurfaceTransaction_setBuffer`.
+- Local project code: before this work, `display/src/main/cpp/core/presenter.cpp`
+  passed `-1` to `ASurfaceTransaction_setBuffer`. It now passes the client
+  frame's acquire fence (see "Measured on the device" above).
 
 ## DroidDeck (direct precedent)
 
