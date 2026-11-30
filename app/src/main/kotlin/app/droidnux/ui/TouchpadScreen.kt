@@ -13,6 +13,14 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,6 +114,13 @@ fun TouchpadTab(padding: PaddingValues) {
     LaunchedEffect(keyboard) {
         if (keyboard) pcKeyboard.show(layout) else pcKeyboard.hide()
     }
+    // Unplugged or stopped: the keyboard (and the hidden navigation) goes with the desktop.
+    LaunchedEffect(connected, active) {
+        if (!connected || !active) {
+            keyboard = false
+            ExternalDesktop.keyboardShown = false
+        }
+    }
     DisposableEffect(Unit) {
         onDispose {
             pcKeyboard.releaseAll()
@@ -116,6 +131,7 @@ fun TouchpadTab(padding: PaddingValues) {
     BackHandler(enabled = keyboard) { keyboard = false }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val monochrome = ScreenDimmer.monochrome
     val screenshot: () -> Unit = {
         ExternalDesktop.screenshot()
         Toast.makeText(context, R.string.menu_screenshot_saved, Toast.LENGTH_SHORT).show()
@@ -128,9 +144,17 @@ fun TouchpadTab(padding: PaddingValues) {
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().padding(padding),
-            verticalArrangement = Arrangement.spacedBy(if (compact || isShort()) 12.dp else 16.dp),
+            // Dimmed: the header makes room for the pad, so its border is the only thing left to read.
+            verticalArrangement = if (monochrome) Arrangement.Top
+            else Arrangement.spacedBy(if (compact || isShort()) 12.dp else 16.dp),
         ) {
-            TouchpadHeader(wide = landscape, hint = connected && active)
+            AnimatedVisibility(
+                visible = !monochrome,
+                enter = fadeIn(tween(200)) + expandVertically(tween(250)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(250)),
+            ) {
+                TouchpadHeader(wide = landscape, hint = connected && active)
+            }
             when {
                 !connected -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { NoMonitor(Modifier.widthIn(max = 480.dp)) }
                 !active -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -236,9 +260,17 @@ private fun TouchpadHint(modifier: Modifier = Modifier, oneLine: Boolean = false
 /** The pad: a plain surface, so touches reach [TouchpadView] under the watermark and the hint. */
 @Composable
 private fun Pad(modifier: Modifier = Modifier) {
+    // Dimmed and monochrome: a bright, thicker edge keeps the pad visible without waking the screen.
+    val lit = ScreenDimmer.monochrome
+    val borderWidth by animateDpAsState(if (lit) 2.dp else 1.dp, tween(250), label = "padBorder")
+    val borderColor by animateColorAsState(
+        if (lit) Color.White else MaterialTheme.colorScheme.outlineVariant,
+        tween(250),
+        label = "padBorderColor",
+    )
     Box(
         modifier.clip(CardShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CardShape),
+            .border(borderWidth, borderColor, CardShape),
     ) {
         Icon(
             Icons.Trackpad, null,

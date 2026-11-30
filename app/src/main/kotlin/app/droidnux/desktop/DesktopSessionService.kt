@@ -21,6 +21,8 @@ import app.droidnux.R
 import app.droidnux.container.Container
 import app.droidnux.container.DesktopEnvironment
 import app.droidnux.container.Distro
+import app.droidnux.display.AudioFocus
+import app.droidnux.display.AudioVolume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +53,10 @@ class DesktopSessionService : Service() {
             endDesktop()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_EXTERNAL) {
+            external = intent.getBooleanExtra(EXTRA_EXTERNAL, false)
+            return START_NOT_STICKY
+        }
         if (intent?.hasExtra(EXTRA_EXTERNAL) == true) external = intent.getBooleanExtra(EXTRA_EXTERNAL, false)
         // The microphone type lets Linux apps record while the desktop is in the background;
         // Android refuses it without the permission.
@@ -79,6 +85,9 @@ class DesktopSessionService : Service() {
     private fun startSession(layout: String) {
         val distro = Distro.DEBIAN_TRIXIE
         val container = Container(this)
+        // Owned by the display server's process, whether the desktop is on the phone or the monitor.
+        AudioFocus.init(this)
+        AudioVolume.init(this)
         val rootfs = container.installer.rootfsDir(distro)
         DesktopEnvironment.prepare(rootfs, java.io.File(applicationInfo.nativeLibraryDir))
         // Android's battery in the desktop (sticky: the first call comes at once).
@@ -192,6 +201,7 @@ class DesktopSessionService : Service() {
         private const val CHANNEL = "session"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.droidnux.action.STOP_SESSION"
+        private const val ACTION_EXTERNAL = "app.droidnux.action.SESSION_EXTERNAL"
         private const val EXTRA_LAYOUT = "layout"
         private const val EXTRA_EXTERNAL = "external"
         private const val EXIT_DELAY_MS = 500L
@@ -199,6 +209,15 @@ class DesktopSessionService : Service() {
         /** Ends the session, as the notification's Stop action does. */
         fun stop(context: Context) {
             context.startService(Intent(context, DesktopSessionService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Where the session's notification leads: the app's Home on a monitor, the phone's desktop otherwise. */
+        fun setExternal(context: Context, external: Boolean) {
+            context.startService(
+                Intent(context, DesktopSessionService::class.java)
+                    .setAction(ACTION_EXTERNAL)
+                    .putExtra(EXTRA_EXTERNAL, external),
+            )
         }
 
         fun start(context: Context, layout: String, external: Boolean = false) {

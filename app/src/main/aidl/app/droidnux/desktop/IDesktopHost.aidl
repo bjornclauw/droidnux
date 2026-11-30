@@ -19,6 +19,8 @@ interface IDesktopHost {
     /** Starts [id] in the session when it listens (starting the session first if needed). */
     oneway void launchApp(String id);
     void stopSession();
+    /** Closes the phone's DesktopActivity (its session keeps running on the external display). */
+    void finishPhoneDesktop();
     /** Saves the desktop as a PNG in Pictures/DroidNux. */
     oneway void screenshot();
 

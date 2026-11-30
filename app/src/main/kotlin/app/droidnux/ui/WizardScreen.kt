@@ -82,7 +82,6 @@ import androidx.compose.ui.unit.sp
 import app.droidnux.R
 import app.droidnux.container.Component
 import app.droidnux.container.InstallProgress
-import app.droidnux.desktop.DesktopActivity
 import app.droidnux.desktop.DesktopSettings
 import app.droidnux.desktop.SessionLog
 
@@ -605,7 +604,7 @@ private fun InstallPage(state: AppState, viewModel: AppViewModel, pages: Int) {
                 when {
                     setup?.done == true -> Button(onClick = {
                         viewModel.finishSetup()
-                        context.startActivity(Intent(context, DesktopActivity::class.java))
+                        openDesktop(context)
                     }, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.action_open_desktop)) }
                     setup?.error != null -> Button(onClick = viewModel::runSetup, modifier = Modifier.height(48.dp)) {
                         Text(stringResource(R.string.action_retry))

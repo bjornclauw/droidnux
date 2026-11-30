@@ -5,6 +5,22 @@ import java.io.File
 import java.util.Locale
 import java.util.Properties
 
+/** Where the desktop goes while a monitor is connected (the user's switch in the Home). */
+enum class DisplayTarget(val key: String) {
+    /** The monitor when there is one, else the phone. */
+    AUTO("auto"),
+
+    /** The phone, even while a monitor is connected. */
+    PHONE("phone"),
+
+    /** The monitor; the phone only when it is unplugged. */
+    EXTERNAL("external");
+
+    companion object {
+        fun of(value: String?) = entries.firstOrNull { it.key == value }
+    }
+}
+
 /**
  * The desktop's settings, shared by the app's two processes (the UI and
  * :desktop). A small file read fresh every time: SharedPreferences would
@@ -48,6 +64,8 @@ data class DesktopSettings(
     val keepScreenOn: Boolean = false,
     /** The app opens straight into the desktop. */
     val openAtStart: Boolean = false,
+    /** Seconds without input before the phone screen dims while the monitor has the desktop; 0 keeps it bright. */
+    val screenDimSeconds: Int = 0,
 ) {
     fun statsPosition(style: StatsStyle) = statsPositions[style] ?: style.defaultPosition
     fun statsItems(style: StatsStyle) = statsItemsByStyle[style] ?: style.defaultItems
@@ -70,7 +88,28 @@ data class DesktopSettings(
         /** Layouts offered in the settings (XKB names). */
         val LAYOUTS = listOf("us", "gb", "it", "de", "fr", "es", "pt")
 
+        /** The phone screen's dim delays, in seconds; 0 is off. */
+        val DIM_SECONDS = listOf(0, 15, 30, 60, 120, 300)
+
         private const val FILE = "desktop-settings.properties"
+        private const val TARGET_FILE = "display-target"
+
+        /** Where the desktop goes while a monitor is connected. Its own file: a settings save never races it. */
+        fun loadDisplayTarget(context: Context): DisplayTarget {
+            val file = File(context.filesDir, TARGET_FILE)
+            if (!file.isFile) return DisplayTarget.AUTO
+            return runCatching { DisplayTarget.of(file.readText().trim()) }.getOrNull() ?: DisplayTarget.AUTO
+        }
+
+        /** Saves the target in one rename, for the other process to read. */
+        fun saveDisplayTarget(context: Context, target: DisplayTarget) {
+            runCatching {
+                val file = File(context.filesDir, TARGET_FILE)
+                val temp = File(context.filesDir, "$TARGET_FILE.new")
+                temp.writeText(target.key)
+                temp.renameTo(file)
+            }
+        }
 
         fun load(context: Context): DesktopSettings {
             val file = File(context.filesDir, FILE)
@@ -106,6 +145,7 @@ data class DesktopSettings(
                 androidKeyboard = props.getProperty("androidKeyboard")?.toBooleanStrictOrNull() ?: defaults.androidKeyboard,
                 keepScreenOn = props.getProperty("keepScreenOn")?.toBooleanStrictOrNull() ?: defaults.keepScreenOn,
                 openAtStart = props.getProperty("openAtStart")?.toBooleanStrictOrNull() ?: defaults.openAtStart,
+                screenDimSeconds = props.getProperty("screenDimSeconds")?.toIntOrNull()?.takeIf { it in DIM_SECONDS } ?: defaults.screenDimSeconds,
             )
         }
 
@@ -134,6 +174,7 @@ data class DesktopSettings(
                 setProperty("androidKeyboard", settings.androidKeyboard.toString())
                 setProperty("keepScreenOn", settings.keepScreenOn.toString())
                 setProperty("openAtStart", settings.openAtStart.toString())
+                setProperty("screenDimSeconds", settings.screenDimSeconds.toString())
             }
             val file = File(context.filesDir, FILE)
             val temp = File(context.filesDir, "$FILE.new")

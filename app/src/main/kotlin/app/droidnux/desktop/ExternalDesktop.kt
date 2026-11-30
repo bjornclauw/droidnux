@@ -76,6 +76,17 @@ object ExternalDesktop : CapturedTouchpad.Input {
     var active by mutableStateOf(false)
         private set
 
+    /** The session is running: the desktop's service is bound (and may be on the phone or the monitor). */
+    var running by mutableStateOf(false)
+        private set
+
+    /** The user chose the phone while a monitor is connected: the presentation stays away until they switch back. */
+    var phonePreferred by mutableStateOf(false)
+        private set
+
+    /** Where the desktop goes; [phonePreferred] mirrors it for Compose and [DesktopSettings] carries it to :desktop. */
+    private var target = DisplayTarget.AUTO
+
     /** The phone's window holds the mouse: its motion goes to the monitor, not to the phone UI. */
     private var mouseCaptured = false
 
@@ -98,6 +109,11 @@ object ExternalDesktop : CapturedTouchpad.Input {
             captureView?.let { (it.parent as? ViewGroup)?.removeView(it) }
             captureView = null
             mouseCaptured = false
+        }
+        if (this.activity == null) {
+            // A fresh process: the target the two processes shared last (a new monitor plug resets it below).
+            target = DesktopSettings.loadDisplayTarget(activity)
+            phonePreferred = target == DisplayTarget.PHONE
         }
         this.activity = activity
         displays?.unregisterDisplayListener(displayListener)
@@ -154,6 +170,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
      */
     fun open(app: String? = null) {
         if (app != null) launch = app
+        setTarget(DisplayTarget.EXTERNAL)
         stopped = false
         if (host == null) {
             // The desktop process is gone: bind to it again before the surface comes.
@@ -164,13 +181,41 @@ object ExternalDesktop : CapturedTouchpad.Input {
         sendLaunch()
     }
 
+    /** Moves the desktop to the phone, keeping the session: the monitor goes black until switched back. */
+    fun switchToPhone(context: android.content.Context) {
+        val display = display ?: return
+        if (!connected || display.isInternal) return
+        setTarget(DisplayTarget.PHONE)
+        dismiss()
+        context.startActivity(android.content.Intent(context, DesktopActivity::class.java))
+    }
+
+    /** Moves the desktop back to the connected monitor, closing the phone's desktop view. */
+    fun switchToMonitor() {
+        if (!connected) return
+        setTarget(DisplayTarget.EXTERNAL)
+        stopped = false
+        bridge { it.finishPhoneDesktop() }
+        show()
+    }
+
     /** Ends the session, as the tab's Stop button does. */
     fun stop() {
         stopped = true
+        running = false
         runCatching { host?.stopSession() }.onFailure { Log.w(TAG, "stop: $it") }
         dismiss()
         // No desktop process left waiting behind a binding; Start binds again.
         unbind()
+    }
+
+    /** Remembers the target for the app's UI (:desktop reads it from the same file). */
+    private fun setTarget(target: DisplayTarget) {
+        if (this.target == target) return
+        this.target = target
+        phonePreferred = target == DisplayTarget.PHONE
+        val activity = activity ?: return
+        DesktopSettings.saveDisplayTarget(activity, target)
     }
 
     fun screenshot() = runCatching { host?.screenshot() }.onFailure { Log.w(TAG, "screenshot: $it") }
@@ -180,7 +225,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
     private fun show() {
         val activity = activity ?: return
         val display = display ?: return
-        if (!resumed || !ready || stopped || presentation != null) return
+        if (!resumed || !ready || stopped || phonePreferred || presentation != null) return
         bind()
         val next = DesktopPresentation(activity, display, this)
         next.setOnDismissListener {
@@ -405,6 +450,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
                 monitor = null
                 dismiss()
                 stopped = false // plugged in again, it starts again
+                setTarget(DisplayTarget.AUTO)
             }
         }
     }
@@ -413,7 +459,8 @@ object ExternalDesktop : CapturedTouchpad.Input {
         val manager = displays ?: return
         val found = manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
             .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && !it.isInternal }
-        if (found != null && found.displayId == display?.displayId) {
+        val previous = display
+        if (found != null && found.displayId == previous?.displayId) {
             // A replug can keep the id but replace the Display object; keep the fresh one.
             display = found
             if (presentation?.display?.isValid == false) {
@@ -427,12 +474,14 @@ object ExternalDesktop : CapturedTouchpad.Input {
         monitor = describe(found)
         if (found == null) {
             dismiss()
-            unbind()
             stopped = false
+            setTarget(DisplayTarget.AUTO)
         } else {
             // The system's own presentation (if any) is dismissed as ours takes the display.
             dismiss()
             stopped = false
+            // A monitor just plugged in takes the desktop, as before; the phone can switch back.
+            if (previous == null) setTarget(DisplayTarget.EXTERNAL)
             show()
         }
     }
@@ -448,7 +497,10 @@ object ExternalDesktop : CapturedTouchpad.Input {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = IDesktopHost.Stub.asInterface(service) ?: return
             host = binder
+            running = true
             runCatching { service?.linkToDeath(death, 0) }
+            // A phone's desktop view may still be behind the Home: the monitor takes over.
+            if (display != null && !phonePreferred) runCatching { binder.finishPhoneDesktop() }
             show()
             sendLaunch()
             attachSurface()
@@ -456,6 +508,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             host = null
+            running = false
             // The desktop process is gone (the session ended, or it crashed): no automatic
             // restart, or a dead session would start again and again.
             stopped = true
@@ -464,6 +517,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
         override fun onBindingDied(name: ComponentName?) {
             host = null
+            running = false
             stopped = true
             dismiss()
             // The desktop process is gone; Start binds again (no idle process behind it).
@@ -474,6 +528,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
     private val death = IBinder.DeathRecipient {
         handler.post {
             host = null
+            running = false
             stopped = true
             dismiss()
         }

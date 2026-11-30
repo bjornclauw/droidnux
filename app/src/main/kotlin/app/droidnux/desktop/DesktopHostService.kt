@@ -47,6 +47,8 @@ class DesktopHostService : Service() {
 
         override fun stopSession() = DesktopHost.stopSession()
 
+        override fun finishPhoneDesktop() = DesktopHost.finishPhoneDesktop()
+
         override fun screenshot() = DesktopHost.screenshot()
 
         override fun key(evdevKeycode: Int, down: Boolean) = DesktopHost.key(evdevKeycode, down)

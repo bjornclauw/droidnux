@@ -1,8 +1,14 @@
 package app.droidnux
 
 import android.content.Intent
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,12 +23,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,6 +45,7 @@ import app.droidnux.ui.AccountPage
 import app.droidnux.ui.AppViewModel
 import app.droidnux.ui.HomeScreen
 import app.droidnux.ui.InstallState
+import app.droidnux.ui.ScreenDimmer
 import app.droidnux.ui.WizardScreen
 import app.droidnux.ui.theme.DroidNuxTheme
 
@@ -48,7 +57,7 @@ class MainActivity : ComponentActivity() {
         // A Linux app's shortcut on Android's home screen: straight to the desktop.
         if (intent.action == ACTION_LAUNCH) {
             val app = intent.getStringExtra(EXTRA_APP)
-            if (app != null && ExternalDesktop.connected) {
+            if (app != null && ExternalDesktop.connected && !ExternalDesktop.phonePreferred) {
                 // A monitor: the app opens there, and this screen stays for the phone.
                 ExternalDesktop.open(app)
             } else {
@@ -64,7 +73,7 @@ class MainActivity : ComponentActivity() {
             DesktopEnvironment.isInstalled(Container(this).installer.rootfsDir(Distro.DEBIAN_TRIXIE))
         ) {
             // With a monitor, the desktop goes there, as the presentation starts once the app is ready.
-            if (!ExternalDesktop.connected) startActivity(Intent(this, DesktopActivity::class.java))
+            if (!ExternalDesktop.connected || ExternalDesktop.phonePreferred) startActivity(Intent(this, DesktopActivity::class.java))
         }
         setContent {
             DroidNuxTheme {
@@ -79,6 +88,44 @@ class MainActivity : ComponentActivity() {
                 LifecycleResumeEffect(Unit) {
                     viewModel.refresh()
                     onPauseOrDispose { }
+                }
+                // The external desktop starts and stops while the Home stays open.
+                LaunchedEffect(
+                    ExternalDesktop.connected,
+                    ExternalDesktop.active,
+                    ExternalDesktop.running,
+                    ExternalDesktop.phonePreferred,
+                ) {
+                    viewModel.refreshSession()
+                }
+                // Dim the phone while the monitor has the desktop; the monitor's own window stays bright.
+                val externalActive = ExternalDesktop.connected && !ExternalDesktop.phonePreferred && ExternalDesktop.active
+                LaunchedEffect(externalActive) {
+                    ScreenDimmer.configure(DesktopSettings.load(this@MainActivity).screenDimSeconds, externalActive)
+                }
+                val view = LocalView.current
+                LaunchedEffect(ScreenDimmer.dimmed) {
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = if (ScreenDimmer.dimmed) ScreenDimmer.DIM_BRIGHTNESS
+                        else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
+                }
+                DisposableEffect(ScreenDimmer.monochrome) {
+                    val paint = if (ScreenDimmer.monochrome) Paint().apply {
+                        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                    } else {
+                        null
+                    }
+                    view.setLayerType(if (paint == null) View.LAYER_TYPE_NONE else View.LAYER_TYPE_HARDWARE, paint)
+                    onDispose { view.setLayerType(View.LAYER_TYPE_NONE, null) }
+                }
+                DisposableEffect(Unit) {
+                    onDispose {
+                        window.attributes = window.attributes.apply {
+                            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        }
+                        ScreenDimmer.pause()
+                    }
                 }
                 // A monitor, once the app is ready for a session: the desktop goes there by itself.
                 LaunchedEffect(state.ready, needsAccount) {
@@ -106,11 +153,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ExternalDesktop.onResume(this)
+        ScreenDimmer.resume()
     }
 
     override fun onPause() {
+        ScreenDimmer.pause()
+        window.attributes = window.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
         ExternalDesktop.onPause(this)
         super.onPause()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) ScreenDimmer.interaction()
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -120,14 +177,21 @@ class MainActivity : ComponentActivity() {
 
     /** The mouse belongs to the desktop on the monitor (or, before capture is granted, still
      * drives it): the phone UI does not see its clicks and hovers. Touch is not affected. */
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        ExternalDesktop.mouseEvent(event) || super.dispatchTouchEvent(event)
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            ScreenDimmer.interaction()
+        }
+        return ExternalDesktop.mouseEvent(event) || super.dispatchTouchEvent(event)
+    }
 
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        ExternalDesktop.mouseEvent(event) || super.dispatchGenericMotionEvent(event)
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) ScreenDimmer.interaction()
+        return ExternalDesktop.mouseEvent(event) || super.dispatchGenericMotionEvent(event)
+    }
 
     override fun onDestroy() {
         ExternalDesktop.detach(this)
+        ScreenDimmer.pause()
         super.onDestroy()
     }
 

@@ -262,8 +262,10 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     val tab = Tab.entries[pager.targetPage]
     val scope = rememberCoroutineScope()
     fun select(next: Tab) {
+        ScreenDimmer.restore()
         scope.launch { pager.animateScrollToPage(next.ordinal, animationSpec = tween(320, easing = Emphasized)) }
     }
+    LaunchedEffect(tab) { ScreenDimmer.setTouchpadShown(tab == Tab.TOUCHPAD) }
     var category by rememberSaveable { mutableStateOf<Category?>(null) }
     LaunchedEffect(Unit) { if (state.apps == null) viewModel.loadApps() }
 
@@ -308,7 +310,11 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
             val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
                 when (Tab.entries[page]) {
-                    Tab.HOME -> HomeTab(state, viewModel, padding, updates, entrance, onUpdates = { category = Category.COMPONENTS; select(Tab.SETTINGS) })
+                    Tab.HOME -> HomeTab(
+                        state, viewModel, padding, updates, entrance,
+                        onUpdates = { category = Category.COMPONENTS; select(Tab.SETTINGS) },
+                        onOpenTouchpad = { if (Tab.TOUCHPAD != tab) select(Tab.TOUCHPAD) },
+                    )
                     Tab.STORE -> StoreTab(state, viewModel, padding)
                     Tab.SETTINGS -> SettingsTab(state, viewModel, padding, category, updates, onCategory = { category = it })
                     Tab.TOUCHPAD -> TouchpadTab(padding)
@@ -502,6 +508,7 @@ private fun HomeTab(
     updates: Boolean,
     entrance: Animatable<Float, AnimationVector1D>,
     onUpdates: () -> Unit,
+    onOpenTouchpad: () -> Unit,
 ) {
     val context = LocalContext.current
     val compact = isCompact()
@@ -556,8 +563,8 @@ private fun HomeTab(
         Row(Modifier.fillMaxSize().padding(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val heroWidth = (configuration.screenWidthDp * 0.36f).dp.coerceIn(232.dp, 320.dp)
             Hero(
-                state, viewModel, thumbnail, wide = false,
-                Modifier.entrance(entrance, 0).padding(top = top, bottom = bottom).width(heroWidth).fillMaxHeight(),
+                state, viewModel, thumbnail, wide = false, onOpenTouchpad = onOpenTouchpad,
+                modifier = Modifier.entrance(entrance, 0).padding(top = top, bottom = bottom).width(heroWidth).fillMaxHeight(),
             )
             Column(
                 Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom),
@@ -575,7 +582,7 @@ private fun HomeTab(
             } else {
                 (configuration.screenHeightDp * 0.34f).dp.coerceIn(240.dp, 360.dp)
             }
-            Hero(state, viewModel, thumbnail, wide = !compact, Modifier.entrance(entrance, 0).fillMaxWidth().height(heroHeight))
+            Hero(state, viewModel, thumbnail, wide = !compact, onOpenTouchpad = onOpenTouchpad, modifier = Modifier.entrance(entrance, 0).fillMaxWidth().height(heroHeight))
             apps()
         }
     }
@@ -586,19 +593,41 @@ private fun HomeTab(
  * buttons are: side by side on a [wide] card, else the state over the buttons.
  */
 @Composable
-private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wide: Boolean, modifier: Modifier) {
+private fun Hero(
+    state: AppState,
+    viewModel: AppViewModel,
+    picture: Bitmap?,
+    wide: Boolean,
+    onOpenTouchpad: () -> Unit,
+    modifier: Modifier,
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val compact = isCompact() || isShort()
     // Where the picture is: the desktop opens out of it.
     var bounds by remember { mutableStateOf<Rect?>(null) }
-    val open = { openDesktop(context, view, bounds) }
+    val externalConnected = ExternalDesktop.connected
+    val externalActive = ExternalDesktop.active
+    val externalMode = externalConnected && !ExternalDesktop.phonePreferred
+    val open = {
+        when {
+            // On the monitor already: the phone's controls for it are the useful next screen.
+            externalActive -> onOpenTouchpad()
+            externalMode -> ExternalDesktop.open()
+            else -> openDesktop(context, view, bounds)
+        }
+    }
     val scope = rememberCoroutineScope()
     var confirmStop by remember { mutableStateOf(false) }
     // From "Exit" until the session is gone.
     var stopping by remember { mutableStateOf(false) }
-    val live = state.sessionRunning || stopping
-    val paused = state.sessionPaused && !stopping
+    val live = state.sessionRunning || ExternalDesktop.running || externalActive || stopping
+    val paused = state.sessionPaused && !stopping && !externalActive
+    val openLabel = when {
+        externalActive -> R.string.action_open_touchpad
+        externalMode -> R.string.home_start_on_monitor
+        else -> R.string.action_open_desktop
+    }
     // Paused: the picture greys out, frozen as the desktop is.
     val frozen by animateFloatAsState(if (paused) 1f else 0f, tween(400), label = "frozen")
     Box(
@@ -606,7 +635,7 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
             // No state layer: over the whole picture a hovering mouse lit it all. The button
             // below is the same action for the keyboard and the controller.
             .focusProperties { canFocus = false }
-            .clickable(null, indication = null, onClickLabel = stringResource(R.string.action_open_desktop), onClick = open),
+            .clickable(null, indication = null, onClickLabel = stringResource(openLabel), onClick = open),
     ) {
         if (picture != null) {
             Image(
@@ -649,7 +678,7 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
                     if (live && !paused) Halo(dot, period = if (stopping) 900 else 2400)
                     Box(Modifier.matchParentSize().clip(CircleShape).background(dot))
                 }
-                Column {
+                Column(Modifier.weight(1f)) {
                     AnimatedContent(
                         when {
                             stopping -> R.string.home_stopping
@@ -661,9 +690,25 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
                         label = "status",
                     ) { Text(stringResource(it), fontSize = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Text(
-                        if (paused) stringResource(R.string.home_paused_text) else stringResource(R.string.home_title),
+                        stringResource(
+                            when {
+                                externalActive -> R.string.home_running_external
+                                externalConnected -> R.string.home_external_connected
+                                paused -> R.string.home_paused_text
+                                else -> R.string.home_title
+                            },
+                        ),
                         fontSize = if (compact) 13.sp else 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // A monitor in reach, at a glance: filled while it shows the desktop, outlined while idle.
+                if (externalConnected) {
+                    Icon(
+                        Icons.Monitor,
+                        contentDescription = stringResource(if (externalActive) R.string.touchpad_on_display else R.string.home_external_connected),
+                        tint = if (externalActive) RunningColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                     )
                 }
             }
@@ -674,8 +719,10 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
                 onClick = open, modifier = modifier.height(48.dp).pressScale(press), shape = ControlShape,
                 contentPadding = PaddingValues(horizontal = 16.dp), interactionSource = press,
             ) {
-                Icon(Icons.Play, null, modifier = Modifier.size(22.dp))
+                Icon(if (externalActive) Icons.Trackpad else Icons.Play, null, modifier = Modifier.size(22.dp))
                 val action = when {
+                    externalActive -> R.string.action_open_touchpad
+                    externalMode -> R.string.home_start_on_monitor
                     paused -> R.string.action_resume_paused
                     live -> R.string.action_resume_desktop
                     else -> R.string.action_open_desktop
@@ -715,10 +762,37 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
                 }
             }
         }
+        // Moves the desktop between the phone and the monitor; shown whenever one is connected.
+        val switch = @Composable {
+            AnimatedVisibility(
+                externalConnected && !stopping,
+                enter = expandHorizontally(tween(350, easing = Emphasized)) + fadeIn() +
+                    scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.6f),
+                exit = shrinkHorizontally(tween(350, easing = Emphasized)) + fadeOut(tween(200)) + scaleOut(tween(350), targetScale = 0.6f),
+            ) {
+                val press = remember { MutableInteractionSource() }
+                val onMonitor = externalActive || !ExternalDesktop.phonePreferred
+                FilledTonalIconButton(
+                    onClick = {
+                        if (onMonitor) ExternalDesktop.switchToPhone(context) else ExternalDesktop.switchToMonitor()
+                    },
+                    modifier = Modifier.size(48.dp).pressScale(press),
+                    shape = ControlShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
+                    interactionSource = press,
+                ) {
+                    Icon(
+                        if (onMonitor) Icons.Phone else Icons.Monitor,
+                        contentDescription = stringResource(if (onMonitor) R.string.home_switch_to_phone else R.string.home_switch_to_monitor),
+                    )
+                }
+            }
+        }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (compact) 12.dp else 20.dp)) {
             if (wide) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     status(Modifier.weight(1f))
+                    switch()
                     stop()
                     openButton(Modifier.width(240.dp))
                 }
@@ -727,6 +801,7 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
                     status(Modifier)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         openButton(Modifier.weight(1f))
+                        switch()
                         stop()
                     }
                 }
@@ -742,7 +817,7 @@ private fun Hero(state: AppState, viewModel: AppViewModel, picture: Bitmap?, wid
                 TextButton(onClick = {
                     confirmStop = false
                     stopping = true
-                    DesktopSessionService.stop(context)
+                    if (ExternalDesktop.running) ExternalDesktop.stop() else DesktopSessionService.stop(context)
                     // The desktop's process takes a moment to go.
                     scope.launch {
                         for (attempt in 1..10) {
@@ -1048,21 +1123,25 @@ private fun animateDpOffsetAsState(target: DpOffset, label: String): State<DpOff
     animateValueAsState(target, DpOffset.VectorConverter, spring(stiffness = Spring.StiffnessMediumLow), label = label)
 
 /** Opens the desktop growing out of [from] in [view] (the Home's picture), as a launcher opens an app. */
-private fun openDesktop(context: Context, view: View, from: Rect?) {
+internal fun openDesktop(context: Context, view: View? = null, from: Rect? = null) {
     // A monitor: the desktop goes there, with the phone left on this screen.
-    if (ExternalDesktop.connected) {
+    if (ExternalDesktop.connected && !ExternalDesktop.phonePreferred) {
         ExternalDesktop.open()
         return
     }
-    val options = from?.let {
-        ActivityOptions.makeClipRevealAnimation(view, it.left.roundToInt(), it.top.roundToInt(), it.width.roundToInt(), it.height.roundToInt()).toBundle()
+    val options = if (view != null && from != null) {
+        ActivityOptions.makeClipRevealAnimation(
+            view, from.left.roundToInt(), from.top.roundToInt(), from.width.roundToInt(), from.height.roundToInt(),
+        ).toBundle()
+    } else {
+        null
     }
     context.startActivity(Intent(context, DesktopActivity::class.java), options)
 }
 
 /** Starts a Linux app in the desktop (starting the desktop too when it is not running). */
 fun launchApp(context: Context, id: String, app: LinuxApp?) {
-    if (ExternalDesktop.connected) {
+    if (ExternalDesktop.connected && !ExternalDesktop.phonePreferred) {
         ExternalDesktop.open(id)
     } else {
         context.startActivity(Intent(context, DesktopActivity::class.java).putExtra(DesktopActivity.EXTRA_LAUNCH, id))
@@ -1221,19 +1300,28 @@ private fun SettingsTab(
     fun save(change: (DesktopSettings) -> DesktopSettings) {
         settings = DesktopSettings.update(context, change)
     }
+    // The desktop is on the monitor: the phone's screen, touch and menu settings do not apply.
+    val external = ExternalDesktop.connected && !ExternalDesktop.phonePreferred
+    LaunchedEffect(external) { if (external && category == Category.STATS) onCategory(null) }
     val screen = remember { context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds }
     // The statistics preview's wallpaper, ready before its page opens.
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { PreviewWallpaper.load(viewModel.wallpaperFile) } }
     val summary = @Composable { it: Category ->
         when (it) {
-            Category.DESKTOP -> "${(screen.width() * settings.scale).toInt() and 1.inv()} × ${(screen.height() * settings.scale).toInt() and 1.inv()} · " +
-                "${(settings.uiScale * 100).roundToInt()}% · " +
-                stringResource(if (settings.trackpad) R.string.menu_mode_trackpad else R.string.menu_mode_touch)
-            Category.APP -> stringResource(themeColorName(ThemeColor.picked ?: ThemeColor.resolve(settings.themeColor))) + " · " +
-                listOfNotNull(
+            Category.DESKTOP -> if (external) {
+                ExternalDesktop.monitor ?: stringResource(R.string.settings_external_connected)
+            } else {
+                "${(screen.width() * settings.scale).toInt() and 1.inv()} × ${(screen.height() * settings.scale).toInt() and 1.inv()} · " +
+                    "${(settings.uiScale * 100).roundToInt()}% · " +
+                    stringResource(if (settings.trackpad) R.string.menu_mode_trackpad else R.string.menu_mode_touch)
+            }
+            Category.APP -> {
+                val theme = stringResource(themeColorName(ThemeColor.picked ?: ThemeColor.resolve(settings.themeColor)))
+                if (external) theme else theme + " · " + listOfNotNull(
                     stringResource(R.string.settings_menu_back).takeIf { settings.menuBack },
                     stringResource(R.string.settings_menu_shortcut).takeIf { settings.menuShortcut },
                 ).joinToString(", ").ifEmpty { stringResource(R.string.settings_menu_none) }
+            }
             Category.STATS -> stringResource(if (settings.stats) settings.statsStyle.label else R.string.stats_off)
             Category.ACCOUNT -> settings.user
             Category.COMPONENTS -> stringResource(if (updates) R.string.settings_components_update else R.string.settings_components_ok)
@@ -1245,8 +1333,8 @@ private fun SettingsTab(
     val pageContent = @Composable { it: Category ->
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (it) {
-                Category.DESKTOP -> DesktopPage(settings, screen, ::save)
-                Category.APP -> AppPage(settings, ::save)
+                Category.DESKTOP -> DesktopPage(settings, screen, external, ::save)
+                Category.APP -> AppPage(settings, external, ::save)
                 Category.STATS -> StatsPage(settings, screen, viewModel.wallpaperFile, ::save)
                 Category.ACCOUNT -> AccountPage(settings, ::save)
                 Category.COMPONENTS -> ComponentsPage(state, viewModel)
@@ -1256,6 +1344,8 @@ private fun SettingsTab(
             }
         }
     }
+    // Statistics are the phone desktop's overlay only: the monitor has no such page while it shows the desktop.
+    val categories = Category.entries.filter { !external || it != Category.STATS }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Two panes wherever both get a usable width: a sideways phone and any tablet.
@@ -1282,7 +1372,7 @@ private fun SettingsTab(
                         stringResource(R.string.tab_settings), fontSize = 24.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(start = 4.dp).reachTitle(open),
                     )
-                    CategoryGroups(selected = null, updates, summary) { onCategory(it) }
+                    CategoryGroups(categories, selected = null, updates = updates, summary = summary) { onCategory(it) }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = { onCategory(null) }, shape = ControlShape) { Icon(Icons.Back, stringResource(R.string.action_back)) }
@@ -1312,7 +1402,7 @@ private fun SettingsTab(
                     stringResource(R.string.tab_settings), fontSize = if (isShort()) 22.sp else 28.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(start = 4.dp),
                 )
-                CategoryGroups(selected = current, updates, summary) { onCategory(it) }
+                CategoryGroups(categories, selected = current, updates = updates, summary = summary) { onCategory(it) }
             }
             AnimatedContent(
                 current,
@@ -1409,8 +1499,14 @@ private const val REACH_FLICK = 300f
  * On a tablet [selected] is the page beside the list; on a phone there is none and each row has a chevron.
  */
 @Composable
-private fun CategoryGroups(selected: Category?, updates: Boolean, summary: @Composable (Category) -> String, onClick: (Category) -> Unit) {
-    Category.entries.groupBy { it.group }.forEach { (group, categories) ->
+private fun CategoryGroups(
+    categories: List<Category>,
+    selected: Category?,
+    updates: Boolean,
+    summary: @Composable (Category) -> String,
+    onClick: (Category) -> Unit,
+) {
+    categories.groupBy { it.group }.forEach { (group, categories) ->
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SectionHeader(stringResource(group), Modifier.padding(start = 12.dp, bottom = 6.dp))
             categories.forEachIndexed { index, category ->
@@ -1566,45 +1662,104 @@ private fun themeColorName(color: String) = when (color) {
     else -> R.string.theme_color_blue
 }
 
-/** The desktop's screen, then its keyboard and touch. */
+/** The dim delay, as the settings row and menu show it. */
+private fun dimLabel(seconds: Int): Int = when (seconds) {
+    15 -> R.string.dim_15s
+    30 -> R.string.dim_30s
+    60 -> R.string.dim_1m
+    120 -> R.string.dim_2m
+    300 -> R.string.dim_5m
+    else -> R.string.dim_off
+}
+
+/** The desktop's screen, then its keyboard and touch. On the monitor only the layout and system keys apply. */
 @Composable
-private fun DesktopPage(settings: DesktopSettings, screen: android.graphics.Rect, save: ((DesktopSettings) -> DesktopSettings) -> Unit) {
-    PageSection(R.string.settings_screen, first = true)
-    var scale by remember { mutableFloatStateOf(settings.scale) }
-    SliderRow(
-        stringResource(R.string.menu_resolution),
-        "${(screen.width() * scale).toInt() and 1.inv()} × ${(screen.height() * scale).toInt() and 1.inv()}",
-        scale, DesktopActivity.MIN_SCALE..DesktopActivity.MAX_SCALE,
-        onChange = { scale = it }, onDone = { save { it.copy(scale = scale) } },
-    )
-    var uiScale by remember { mutableFloatStateOf(settings.uiScale) }
-    SliderRow(
-        stringResource(R.string.menu_ui_scale),
-        "${(uiScale * 100).roundToInt()}%",
-        uiScale, DesktopSettings.MIN_UI_SCALE..DesktopSettings.MAX_UI_SCALE,
-        onChange = { uiScale = it }, onDone = { save { it.copy(uiScale = uiScale) } },
-    )
-    SwitchRow(R.string.settings_screen_on, settings.keepScreenOn) { on -> save { it.copy(keepScreenOn = on) } }
-    PageSection(R.string.settings_input)
-    InputRows(settings, save)
+private fun DesktopPage(
+    settings: DesktopSettings,
+    screen: android.graphics.Rect,
+    external: Boolean,
+    save: ((DesktopSettings) -> DesktopSettings) -> Unit,
+) {
+    if (external) {
+        PageSection(R.string.settings_external_display, first = true)
+        InfoRow(
+            stringResource(R.string.settings_external_display),
+            text = ExternalDesktop.monitor ?: stringResource(R.string.settings_external_connected),
+        )
+        InfoRow(
+            stringResource(R.string.settings_screen),
+            text = stringResource(R.string.settings_external_screen_on),
+        )
+        var choosingDim by remember { mutableStateOf(false) }
+        Box {
+            InfoRow(
+                stringResource(R.string.settings_dim_screen),
+                text = stringResource(R.string.settings_dim_screen_text),
+                onClick = { choosingDim = true },
+            ) {
+                Text(
+                    stringResource(dimLabel(settings.screenDimSeconds)),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 15.sp,
+                )
+            }
+            DropdownMenu(
+                expanded = choosingDim,
+                onDismissRequest = { choosingDim = false },
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) {
+                DesktopSettings.DIM_SECONDS.forEach { seconds ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(dimLabel(seconds))) },
+                        onClick = {
+                            choosingDim = false
+                            save { it.copy(screenDimSeconds = seconds) }
+                            ScreenDimmer.setTimeout(seconds)
+                        },
+                    )
+                }
+            }
+        }
+    } else {
+        PageSection(R.string.settings_screen, first = true)
+        var scale by remember { mutableFloatStateOf(settings.scale) }
+        SliderRow(
+            stringResource(R.string.menu_resolution),
+            "${(screen.width() * scale).toInt() and 1.inv()} × ${(screen.height() * scale).toInt() and 1.inv()}",
+            scale, DesktopActivity.MIN_SCALE..DesktopActivity.MAX_SCALE,
+            onChange = { scale = it }, onDone = { save { it.copy(scale = scale) } },
+        )
+        var uiScale by remember { mutableFloatStateOf(settings.uiScale) }
+        SliderRow(
+            stringResource(R.string.menu_ui_scale),
+            "${(uiScale * 100).roundToInt()}%",
+            uiScale, DesktopSettings.MIN_UI_SCALE..DesktopSettings.MAX_UI_SCALE,
+            onChange = { uiScale = it }, onDone = { save { it.copy(uiScale = uiScale) } },
+        )
+        SwitchRow(R.string.settings_screen_on, settings.keepScreenOn) { on -> save { it.copy(keepScreenOn = on) } }
+    }
+    PageSection(R.string.settings_input, first = external)
+    InputRows(settings, external, save)
 }
 
 /** The app's own: its color, what opens the session's menu and how it looks, the start. */
 @Composable
-private fun AppPage(settings: DesktopSettings, save: ((DesktopSettings) -> DesktopSettings) -> Unit) {
+private fun AppPage(settings: DesktopSettings, external: Boolean, save: ((DesktopSettings) -> DesktopSettings) -> Unit) {
     PageSection(R.string.settings_appearance, first = true)
     ThemeColorRow(settings, save)
-    PageSection(R.string.settings_session_menu)
-    SwitchRow(R.string.settings_menu_back, settings.menuBack) { on -> save { it.copy(menuBack = on) } }
-    SwitchRow(R.string.settings_menu_shortcut, settings.menuShortcut) { on -> save { it.copy(menuShortcut = on) } }
-    ChoiceRow(R.string.settings_menu_position, settings.menuBottom, R.string.settings_menu_top, R.string.settings_menu_bottom) { bottom ->
-        save { it.copy(menuBottom = bottom) }
+    if (!external) {
+        PageSection(R.string.settings_session_menu)
+        SwitchRow(R.string.settings_menu_back, settings.menuBack) { on -> save { it.copy(menuBack = on) } }
+        SwitchRow(R.string.settings_menu_shortcut, settings.menuShortcut) { on -> save { it.copy(menuShortcut = on) } }
+        ChoiceRow(R.string.settings_menu_position, settings.menuBottom, R.string.settings_menu_top, R.string.settings_menu_bottom) { bottom ->
+            save { it.copy(menuBottom = bottom) }
+        }
+        ChoiceRow(R.string.settings_keyboard_kind, settings.androidKeyboard, R.string.settings_keyboard_full, R.string.settings_keyboard_android) { android ->
+            save { it.copy(androidKeyboard = android) }
+        }
+        PageSection(R.string.settings_startup)
+        SwitchRow(R.string.settings_open_at_start, settings.openAtStart) { on -> save { it.copy(openAtStart = on) } }
     }
-    ChoiceRow(R.string.settings_keyboard_kind, settings.androidKeyboard, R.string.settings_keyboard_full, R.string.settings_keyboard_android) { android ->
-        save { it.copy(androidKeyboard = android) }
-    }
-    PageSection(R.string.settings_startup)
-    SwitchRow(R.string.settings_open_at_start, settings.openAtStart) { on -> save { it.copy(openAtStart = on) } }
 }
 
 /** A section's title in a settings page. */
@@ -1818,10 +1973,12 @@ private fun StatsPreview(settings: DesktopSettings, screen: android.graphics.Rec
 }
 
 @Composable
-private fun InputRows(settings: DesktopSettings, save: ((DesktopSettings) -> DesktopSettings) -> Unit) {
+private fun InputRows(settings: DesktopSettings, external: Boolean, save: ((DesktopSettings) -> DesktopSettings) -> Unit) {
     var choosingLayout by remember { mutableStateOf(false) }
-    ChoiceRow(R.string.settings_touch, settings.trackpad, R.string.menu_mode_touch, R.string.menu_mode_trackpad) { trackpad ->
-        save { it.copy(trackpad = trackpad) }
+    if (!external) {
+        ChoiceRow(R.string.settings_touch, settings.trackpad, R.string.menu_mode_touch, R.string.menu_mode_trackpad) { trackpad ->
+            save { it.copy(trackpad = trackpad) }
+        }
     }
     InfoRow(stringResource(R.string.settings_layout), onClick = { choosingLayout = true }) {
         Text(layoutName(settings.layout), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)

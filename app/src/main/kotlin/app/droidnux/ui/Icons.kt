@@ -11,6 +11,16 @@ import androidx.compose.ui.unit.dp
 /** The app's line icons (24 dp grid, 1.9 dp strokes), tinted by Icon(). */
 object Icons {
     val Desktop = stroke("M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M8 21h8M12 17v4")
+    // A monitor in reach (the arc) and the phone it switches with.
+    val Monitor = stroke(
+        "M3 4h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+        "M5 20h7M8.5 16v4",
+        "M19 7a5 5 0 0 1 0 8",
+    )
+    val Phone = stroke(
+        "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z",
+        "M10 18h4",
+    )
     val Apps = stroke(
         "M5.5 4h3A1.5 1.5 0 0 1 10 5.5v3A1.5 1.5 0 0 1 8.5 10h-3A1.5 1.5 0 0 1 4 8.5v-3A1.5 1.5 0 0 1 5.5 4z",
         "M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 14 8.5v-3A1.5 1.5 0 0 1 15.5 4z",

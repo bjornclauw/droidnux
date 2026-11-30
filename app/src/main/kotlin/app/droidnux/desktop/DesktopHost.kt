@@ -53,6 +53,8 @@ object DesktopHost {
         scale = if (surfaceWidth > 0) desktopWidth.toFloat() / surfaceWidth else 1f
 
         val app = context!!
+        // A session paused on the phone continues on the monitor.
+        SessionPause.resume(app)
         if (!DisplayServer.running) {
             val rootfs = Container(app).installer.rootfsDir(Distro.DEBIAN_TRIXIE)
             val started = DisplayServer.start(rootfs, desktopWidth, desktopHeight)
@@ -61,16 +63,18 @@ object DesktopHost {
         } else {
             DisplayServer.resize(desktopWidth, desktopHeight)
         }
+        // The notification opens the app, not the phone's desktop view.
+        if (DisplayServer.running) DesktopSessionService.setExternal(app, true)
         // A monitor is not a phone: KWin's output scale is 100%, whatever the phone
         // desktop last asked for. KWin keeps that scale across sessions, and the
         // display server survives a switch, so it has to be reset every attach.
         if (DisplayServer.running) DisplayServer.setScale(1f)
-        Presenter.attach(surface, refreshRate, refreshRate)
+        Presenter.attach(this, surface, refreshRate, refreshRate)
         Presenter.setLatchPaced(true)
         DisplayServer.redraw()
     }
 
-    fun detach() = Presenter.detach()
+    fun detach() = Presenter.detach(this)
 
     fun resize(width: Int, height: Int) {
         if (!DisplayServer.running || width <= 0 || height <= 0) return
@@ -99,6 +103,9 @@ object DesktopHost {
     fun stopSession() {
         context?.let { DesktopSessionService.stop(it) }
     }
+
+    /** Closes the phone's desktop view; its session keeps running (the monitor shows it). */
+    fun finishPhoneDesktop() = DesktopActivity.finishForExternal()
 
     /** The desktop as it is now, saved as a PNG in Android's Pictures/DroidNux. */
     fun screenshot() {

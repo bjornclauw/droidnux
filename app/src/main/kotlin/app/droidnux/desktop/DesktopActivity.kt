@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.media.AudioManager
 import android.os.Build
@@ -18,6 +19,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.Display
 import android.view.View
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -57,6 +59,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private var overlay: StatsOverlay? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var displays: DisplayManager? = null
 
     /** Desktop pixels per surface pixel (the desktop runs below native resolution). */
     private var scale = 1f
@@ -81,9 +84,23 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var menu: SessionMenu
     private lateinit var pcKeyboard: PcKeyboard
 
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            // A monitor just plugged in takes the desktop, even if the phone was chosen for the last one.
+            moveToMonitorIfNeeded(force = true)
+        }
+        override fun onDisplayChanged(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A monitor can have taken over while this view was opened from a notification: the Home is back.
+        if (moveToMonitorIfNeeded()) return
         current = this
+        displays = getSystemService(DisplayManager::class.java).also {
+            it.registerDisplayListener(displayListener, handler)
+        }
         AudioFocus.init(this)
         AudioVolume.init(this)
         DisplayServer.onClipboard = { text ->
@@ -317,6 +334,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
+        if (moveToMonitorIfNeeded()) return
         writeBacklight(menuListener.brightness())
         backlightWatch.startWatching()
         contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, brightnessObserver)
@@ -324,9 +342,27 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
         SessionPause.resume(this)
         reloadSettings()
         AudioFocus.reclaim()
+        // The notification opens this view while the desktop is on the phone.
+        if (DisplayServer.running) DesktopSessionService.setExternal(this, false)
         surfaceView.requestFocus()
         clipboard.addPrimaryClipChangedListener(clipboardListener)
         if (overlay?.visibility == View.VISIBLE) handler.post(overlayUpdater)
+    }
+
+    /**
+     * A monitor connected while this view is in front takes the desktop: the Home comes back, where
+     * its presentation starts. False while the user chose the phone for this monitor.
+     */
+    private fun moveToMonitorIfNeeded(force: Boolean = false): Boolean {
+        if (!force && DesktopSettings.loadDisplayTarget(this) == DisplayTarget.PHONE) return false
+        val manager = displays ?: getSystemService(DisplayManager::class.java) ?: return false
+        val external = manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .any { it.displayId != Display.DEFAULT_DISPLAY && !it.isInternal }
+        if (!external) return false
+        Log.i(TAG, "monitor connected: the desktop moves there")
+        showHome()
+        finishAndRemoveTask()
+        return true
     }
 
     override fun onPause() {
@@ -350,6 +386,8 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        displays?.unregisterDisplayListener(displayListener)
+        displays = null
         if (focused === this) focused = null
         if (current === this) {
             current = null
@@ -409,6 +447,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
         surfaceHeight = height
         val display = window.decorView.display
         Presenter.attach(
+            this,
             holder.surface,
             display?.supportedModes?.maxOf { it.refreshRate } ?: 0f,
             display?.refreshRate ?: 0f,
@@ -438,7 +477,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        Presenter.detach()
+        Presenter.detach(this)
     }
 
     // -- Keyboard ----------------------------------------------------------
@@ -966,6 +1005,11 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
                 sessionEnded = true
                 finishAndRemoveTask()
             }
+        }
+
+        /** The monitor takes the picture: the phone's view closes, but the session keeps running. */
+        fun finishForExternal() {
+            current?.finishAndRemoveTask()
         }
 
         /** Float extra: desktop size as a fraction of the screen, [MIN_SCALE] to [MAX_SCALE]. */

@@ -13,16 +13,26 @@ object Presenter {
         DisplayCore // loads the native library
     }
 
+    /** The view that attached the surface: a late detach from the other one must not remove it. */
+    private var owner: Any? = null
+
     /**
      * Call when the surface is created or its size changes (from SurfaceHolder.Callback).
+     * [owner] is the view or host that owns the surface; only that one's [detach] takes it away.
      * [maxRefreshRate]: the highest refresh rate of the surface's display, in Hz.
      * [displayRefreshRate]: the current rate of that display, announced to the nested desktop.
      */
-    fun attach(surface: Surface, maxRefreshRate: Float, displayRefreshRate: Float) =
+    fun attach(owner: Any, surface: Surface, maxRefreshRate: Float, displayRefreshRate: Float) {
+        this.owner = owner
         nativeAttach(surface, maxRefreshRate, displayRefreshRate)
+    }
 
-    /** Call before the surface is destroyed. */
-    fun detach() = nativeDetach()
+    /** Call before the surface is destroyed; ignored when another owner has attached in the meantime. */
+    fun detach(owner: Any) {
+        if (this.owner !== owner) return
+        this.owner = null
+        nativeDetach()
+    }
 
     /** The display's mode or refresh rate changed: the nested output follows it. */
     fun setDisplayRefreshRate(refreshRate: Float) = nativeSetDisplayRefreshRate(refreshRate)

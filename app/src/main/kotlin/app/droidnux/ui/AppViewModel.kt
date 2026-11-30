@@ -218,6 +218,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Called when a screen comes back: the session may have started or ended, apps may have changed. */
     fun refresh() {
+        refreshSession()
+        if (_state.value.ready && SystemClock.elapsedRealtime() - appsLoadedAt > APPS_REFRESH_MS) {
+            loadApps()
+            viewModelScope.launch { refreshPackages() } // apt in the desktop's terminal
+        }
+    }
+
+    /** Only the session's state, for the external display starting or stopping while the Home stays open. */
+    fun refreshSession() {
         // The session's service, not the desktop's process: that outlives a session ended in the desktop by a moment,
         // the Home is back by then. Apps still get their own services from getRunningServices.
         @Suppress("DEPRECATION")
@@ -225,10 +234,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val running = services.orEmpty().any { it.started && it.service.className == DesktopSessionService::class.java.name }
         val paused = running && SessionPause.isPaused(getApplication())
         _state.update { state -> state.copy(sessionRunning = running, sessionPaused = paused) }
-        if (_state.value.ready && SystemClock.elapsedRealtime() - appsLoadedAt > APPS_REFRESH_MS) {
-            loadApps()
-            viewModelScope.launch { refreshPackages() } // apt in the desktop's terminal
-        }
     }
 
     /** Sets the Home's quick launch (desktop ids, in order). */
