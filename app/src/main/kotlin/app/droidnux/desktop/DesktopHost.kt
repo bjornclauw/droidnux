@@ -65,7 +65,7 @@ object DesktopHost {
         } else {
             DisplayServer.resize(desktopWidth, desktopHeight)
         }
-        Presenter.attach(surface, refreshRate)
+        Presenter.attach(surface, refreshRate, refreshRate)
         DisplayServer.redraw()
     }
 
@@ -158,4 +158,7 @@ object DesktopHost {
     }
 
     fun setCursorVisible(visible: Boolean) = Presenter.setCursorVisible(visible)
+
+    /** The external display switched mode or refresh rate; the nested output follows. */
+    fun setDisplayRefreshRate(hz: Float) = Presenter.setDisplayRefreshRate(hz)
 }

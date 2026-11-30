@@ -16,11 +16,16 @@ object Presenter {
     /**
      * Call when the surface is created or its size changes (from SurfaceHolder.Callback).
      * [maxRefreshRate]: the highest refresh rate of the surface's display, in Hz.
+     * [displayRefreshRate]: the current rate of that display, announced to the nested desktop.
      */
-    fun attach(surface: Surface, maxRefreshRate: Float) = nativeAttach(surface, maxRefreshRate)
+    fun attach(surface: Surface, maxRefreshRate: Float, displayRefreshRate: Float) =
+        nativeAttach(surface, maxRefreshRate, displayRefreshRate)
 
     /** Call before the surface is destroyed. */
     fun detach() = nativeDetach()
+
+    /** The display's mode or refresh rate changed: the nested output follows it. */
+    fun setDisplayRefreshRate(refreshRate: Float) = nativeSetDisplayRefreshRate(refreshRate)
 
     /** Shows or hides the X cursor layer (hidden while the touchscreen drives the pointer). */
     fun setCursorVisible(visible: Boolean) = nativeSetCursorVisible(visible)
@@ -37,8 +42,9 @@ object Presenter {
     /** Longest frame preparation since the previous call, in nanoseconds (debug overlay). */
     fun takeFrameTimeMaxNanos(): Long = nativeTakeFrameTimeMax()
 
-    @JvmStatic private external fun nativeAttach(surface: Surface, maxRefreshRate: Float)
+    @JvmStatic private external fun nativeAttach(surface: Surface, maxRefreshRate: Float, displayRefreshRate: Float)
     @JvmStatic private external fun nativeDetach()
+    @JvmStatic private external fun nativeSetDisplayRefreshRate(refreshRate: Float)
     @JvmStatic private external fun nativeSetCursorVisible(visible: Boolean)
     @JvmStatic private external fun nativeCursorY(): Int
     @JvmStatic private external fun nativeFrameCount(): Long

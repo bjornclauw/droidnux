@@ -407,7 +407,12 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         surfaceWidth = width
         surfaceHeight = height
-        Presenter.attach(holder.surface, window.decorView.display?.supportedModes?.maxOf { it.refreshRate } ?: 0f)
+        val display = window.decorView.display
+        Presenter.attach(
+            holder.surface,
+            display?.supportedModes?.maxOf { it.refreshRate } ?: 0f,
+            display?.refreshRate ?: 0f,
+        )
         resizeDesktop()
     }
 

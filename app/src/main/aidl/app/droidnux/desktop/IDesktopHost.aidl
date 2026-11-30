@@ -31,4 +31,7 @@ interface IDesktopHost {
     oneway void commitText(String text);
     oneway void preeditText(String text);
     oneway void setCursorVisible(boolean visible);
+
+    /** The external display switched mode or refresh rate. */
+    oneway void setDisplayRefreshRate(float hz);
 }

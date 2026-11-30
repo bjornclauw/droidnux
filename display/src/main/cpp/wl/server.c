@@ -162,6 +162,7 @@ static void send_output_state(struct wl_resource* output) {
     wl_output_send_geometry(output, 0, 0, 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "DroidNux", "Android",
                             WL_OUTPUT_TRANSFORM_NORMAL);
     announced_refresh_rate = dnx_presenter_refresh_rate();
+    log(INFO, "output mode %dx%d at %d Hz", dnx_wl_width, dnx_wl_height, announced_refresh_rate);
     wl_output_send_mode(output, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, dnx_wl_width, dnx_wl_height,
                         announced_refresh_rate * 1000);
     int version = wl_resource_get_version(output);

@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 
 /**
  * The Linux desktop on an external display, with the phone left to the app.
@@ -58,6 +59,10 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
     /** A monitor is connected: the tab can offer the desktop. */
     var connected by mutableStateOf(false)
+        private set
+
+    /** The monitor's current mode, as the tab shows it: "PL2466H · 1920×1080 · 60 Hz". */
+    var monitor by mutableStateOf<String?>(null)
         private set
 
     /** The desktop is on that monitor now. */
@@ -194,6 +199,10 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
     /** The presentation's surface, from its SurfaceHolder. */
     internal fun onSurface(surface: Surface, width: Int, height: Int, refreshRate: Float) {
+        // The desktop follows the mode the monitor connected with. Forcing a
+        // preferredDisplayModeId is ignored by OxygenOS/ColorOS (DroidDeck's
+        // ExternalOutputScreen documents the same), and would leave the session
+        // and the panel disagreeing.
         lastSurface = surface
         lastWidth = width
         lastHeight = height
@@ -331,11 +340,23 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = findDisplay()
-        override fun onDisplayChanged(displayId: Int) = findDisplay()
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != display?.displayId) {
+                findDisplay()
+                return
+            }
+            // The same monitor switched mode or refresh rate: the desktop and the nested output follow.
+            val current = displays?.getDisplay(displayId) ?: return
+            display = current
+            monitor = describe(current)
+            bridge { it.setDisplayRefreshRate(current.refreshRate) }
+        }
+
         override fun onDisplayRemoved(displayId: Int) {
             if (displayId == display?.displayId) {
                 display = null
                 connected = false
+                monitor = null
                 dismiss()
                 stopped = false // plugged in again, it starts again
             }
@@ -349,6 +370,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
         if (found?.displayId == display?.displayId) return
         display = found
         connected = found != null
+        monitor = describe(found)
         if (found == null) {
             dismiss()
             unbind()
@@ -359,6 +381,13 @@ object ExternalDesktop : CapturedTouchpad.Input {
             stopped = false
             show()
         }
+    }
+
+    /** The monitor's name and current mode, for the touchpad tab. */
+    private fun describe(display: Display?): String? {
+        if (display == null) return null
+        val mode = display.mode
+        return "${display.name} · ${mode.physicalWidth}×${mode.physicalHeight} · ${mode.refreshRate.roundToInt()} Hz"
     }
 
     private val connection = object : ServiceConnection {

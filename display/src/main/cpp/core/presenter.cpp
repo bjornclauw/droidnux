@@ -161,10 +161,11 @@ struct Completion {
 
 class Presenter {
 public:
-    void attach(ANativeWindow* window, float maxRefreshRate) {
+    void attach(ANativeWindow* window, float maxRefreshRate, float displayRefreshRate) {
         std::lock_guard lock(mutex_);
-        maxRefreshRate_ = maxRefreshRate;
         detachLocked();
+        maxRefreshRate_ = maxRefreshRate;
+        displayRefreshRate_ = displayRefreshRate > 0 ? static_cast<int>(displayRefreshRate + 0.5f) : 0;
         uncommitted_ = 0;  // commits of the old surface may never be reported
         ANativeWindow_acquire(window);
         window_ = window;
@@ -362,6 +363,14 @@ public:
 
     uint64_t frameCount() const { return frameCount_.load(); }
 
+    /** Current refresh rate of the display the surface is on, 0 when not known. */
+    int displayRefreshRate() const { return displayRefreshRate_.load(); }
+
+    /** The display switched mode or rate: update what the nested output repeats. */
+    void setDisplayRefreshRate(float refreshRate) {
+        displayRefreshRate_ = refreshRate > 0 ? static_cast<int>(refreshRate + 0.5f) : 0;
+    }
+
     // A frame SurfaceFlinger has not latched yet: one more now would land on
     // the same vsync and replace it. A commit that never comes (the surface
     // went away) stops counting after a few vsyncs.
@@ -470,6 +479,7 @@ private:
         cursorSurface_ = nullptr;
         surface_ = nullptr;
         window_ = nullptr;
+        displayRefreshRate_ = 0;  // the next attach knows its own display
         generation_++;  // pending completions refer to the old surface
         for (FrameBuffer& b : frames_) b.busy = false;
         // The buffer on screen has no transaction left to replace it.
@@ -654,6 +664,7 @@ private:
     ASurfaceControl* surface_ = nullptr;
     ASurfaceControl* cursorSurface_ = nullptr;
     float maxRefreshRate_ = 0;  // Hz, 0: unknown (no vote)
+    std::atomic<int> displayRefreshRate_{0};  // Hz of the surface's display, 0: unknown
     int32_t windowWidth_ = 0;
     int32_t windowHeight_ = 0;
     uint64_t generation_ = 0;
@@ -706,11 +717,14 @@ VsyncClock& vsyncClock() {
 
 extern "C" {
 
-void dnx_presenter_attach(ANativeWindow* window, float max_refresh_rate) {
-    presenter().attach(window, max_refresh_rate);
+void dnx_presenter_attach(ANativeWindow* window, float max_refresh_rate, float display_refresh_rate) {
+    presenter().attach(window, max_refresh_rate, display_refresh_rate);
 }
 void dnx_presenter_detach(void) { presenter().detach(); }
 bool dnx_presenter_attached(void) { return presenter().attached(); }
+void dnx_presenter_set_display_refresh_rate(float display_refresh_rate) {
+    presenter().setDisplayRefreshRate(display_refresh_rate);
+}
 
 bool dnx_presenter_present(const void* pixels, uint32_t width, uint32_t height, uint32_t stride_bytes,
                            dnx_pixel_format format, const dnx_box* rects, int rect_count) {
@@ -733,7 +747,10 @@ void dnx_presenter_set_vsync_callback(dnx_vsync_callback callback, void* data) {
     vsyncClock().setCallback(callback, data);
 }
 void dnx_presenter_request_vsync(void) { vsyncClock().request(); }
-int dnx_presenter_refresh_rate(void) { return vsyncClock().refreshRate(); }
+int dnx_presenter_refresh_rate(void) {
+    int display = presenter().displayRefreshRate();
+    return display > 0 ? display : vsyncClock().refreshRate();
+}
 uint64_t dnx_presenter_frame_count(void) { return presenter().frameCount(); }
 bool dnx_presenter_frame_pending(void) { return presenter().framePending(); }
 void dnx_presenter_set_latch_callback(dnx_latch_callback callback, void* data) {

@@ -121,16 +121,22 @@ Java_app_droidnux_display_AudioVolume_nativeSetVolume(JNIEnv*, jclass, jfloat vo
 #include "presenter.h"
 
 extern "C" JNIEXPORT void JNICALL
-Java_app_droidnux_display_Presenter_nativeAttach(JNIEnv* env, jclass, jobject surface, jfloat maxRefreshRate) {
+Java_app_droidnux_display_Presenter_nativeAttach(JNIEnv* env, jclass, jobject surface, jfloat maxRefreshRate,
+                                                 jfloat displayRefreshRate) {
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (window == nullptr) return;
-    dnx_presenter_attach(window, maxRefreshRate);
+    dnx_presenter_attach(window, maxRefreshRate, displayRefreshRate);
     ANativeWindow_release(window);  // the presenter holds its own reference
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_droidnux_display_Presenter_nativeDetach(JNIEnv*, jclass) {
     dnx_presenter_detach();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_droidnux_display_Presenter_nativeSetDisplayRefreshRate(JNIEnv*, jclass, jfloat refreshRate) {
+    dnx_presenter_set_display_refresh_rate(refreshRate);
 }
 
 extern "C" JNIEXPORT void JNICALL

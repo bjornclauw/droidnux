@@ -33,8 +33,10 @@ typedef enum dnx_pixel_format {
 typedef void (*dnx_vsync_callback)(int64_t frame_time_ns, void* data);
 
 /* Surface lifecycle (Android main thread). The window is acquired.
- * max_refresh_rate: the display's highest refresh rate, in Hz. */
-void dnx_presenter_attach(ANativeWindow* window, float max_refresh_rate);
+ * max_refresh_rate: the display's highest refresh rate, in Hz (the frame-rate vote).
+ * display_refresh_rate: the current rate of the display the surface is on, in Hz
+ * (announced as the nested output's mode). 0: unknown. */
+void dnx_presenter_attach(ANativeWindow* window, float max_refresh_rate, float display_refresh_rate);
 void dnx_presenter_detach(void);
 bool dnx_presenter_attached(void);
 
@@ -77,9 +79,11 @@ int32_t dnx_presenter_cursor_y(void);
 void dnx_presenter_set_vsync_callback(dnx_vsync_callback callback, void* data);
 void dnx_presenter_request_vsync(void);
 
+/* The display's refresh rate changed (Hz): the next output state announces it. */
+void dnx_presenter_set_display_refresh_rate(float display_refresh_rate);
+
 /* Refresh rate of the display the surface is on, in Hz (60 until known). */
 int dnx_presenter_refresh_rate(void);
-
 /* Frames presented since start, for the debug overlay. */
 uint64_t dnx_presenter_frame_count(void);
 

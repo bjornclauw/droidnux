@@ -66,6 +66,8 @@ class DesktopHostService : Service() {
         override fun preeditText(text: String) = DesktopHost.preeditText(text)
 
         override fun setCursorVisible(visible: Boolean) = DesktopHost.setCursorVisible(visible)
+
+        override fun setDisplayRefreshRate(hz: Float) = DesktopHost.setDisplayRefreshRate(hz)
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

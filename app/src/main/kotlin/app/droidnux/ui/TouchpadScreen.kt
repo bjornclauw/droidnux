@@ -112,6 +112,9 @@ fun TouchpadTab(padding: PaddingValues) {
             verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
         ) {
             SectionHeader(stringResource(R.string.tab_touchpad))
+            ExternalDesktop.monitor?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
             when {
                 !connected -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { NoMonitor() }
                 !active -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
