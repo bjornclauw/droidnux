@@ -61,12 +61,15 @@ typedef void (*dnx_buffer_callback)(dnx_buffer_event event, void* data);
 
 /*
  * Shows the top-left width x height of a client's buffer (BGRA; it may have
- * padding rows) as the whole frame, without copying it. The presenter holds a reference until RELEASED, and
- * reports both events for every buffer it accepted, also when the surface
- * goes away. Returns false, reporting nothing, without a surface.
+ * padding rows) as the whole frame, without copying it. The presenter holds a
+ * reference until RELEASED, and reports both events for every buffer it
+ * accepted, also when the surface goes away. acquire_fence is -1, or a sync
+ * file SurfaceFlinger waits on before reading the buffer; the presenter takes
+ * ownership of it. Returns false, reporting nothing and keeping the fence,
+ * without a surface.
  */
-bool dnx_presenter_present_buffer(AHardwareBuffer* buffer, uint32_t width, uint32_t height, dnx_buffer_callback callback,
-                                  void* data);
+bool dnx_presenter_present_buffer(AHardwareBuffer* buffer, uint32_t width, uint32_t height, int acquire_fence,
+                                  dnx_buffer_callback callback, void* data);
 
 /* Cursor image in RGBA8888 (straight alpha), NULL or 0x0 hides it. Coordinates are framebuffer pixels. */
 void dnx_presenter_set_cursor(const uint32_t* rgba, uint32_t width, uint32_t height, int32_t xhot, int32_t yhot);

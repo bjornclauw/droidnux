@@ -281,17 +281,16 @@ public:
         return true;
     }
 
-    bool presentBuffer(AHardwareBuffer* buffer, uint32_t width, uint32_t height, dnx_buffer_callback callback,
-                       void* data) {
+    bool presentBuffer(AHardwareBuffer* buffer, uint32_t width, uint32_t height, int acquireFence,
+                       dnx_buffer_callback callback, void* data) {
         auto start = std::chrono::steady_clock::now();
         std::lock_guard lock(mutex_);
         if (surface_ == nullptr) return false;
         setShownSizeLocked(width, height);
         ASurfaceTransaction* t = ASurfaceTransaction_create();
-        // KGSL has no implicit fence, and KWin's GLES output comes rather than
-        // waiting for rendering: the surface hands its buffer over one display
-        // frame after the commit (surface.c), so this needs no acquire fence.
-        ASurfaceTransaction_setBuffer(t, surface_, buffer, -1);
+        // The client's frame fence, if it had one: SurfaceFlinger waits for the
+        // GPU instead of latching a half-drawn frame. KGSL has no implicit sync.
+        ASurfaceTransaction_setBuffer(t, surface_, buffer, acquireFence);
         if (geometryDirty_ || width != width_ || height != height_) {
             ARect source{0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height)};
             ARect destination{0, 0, windowWidth_, windowHeight_};
@@ -753,9 +752,9 @@ bool dnx_presenter_present(const void* pixels, uint32_t width, uint32_t height, 
     return presenter().present(pixels, width, height, stride_bytes, format, rects, rect_count);
 }
 
-bool dnx_presenter_present_buffer(AHardwareBuffer* buffer, uint32_t width, uint32_t height, dnx_buffer_callback callback,
-                                  void* data) {
-    return presenter().presentBuffer(buffer, width, height, callback, data);
+bool dnx_presenter_present_buffer(AHardwareBuffer* buffer, uint32_t width, uint32_t height, int acquire_fence,
+                                  dnx_buffer_callback callback, void* data) {
+    return presenter().presentBuffer(buffer, width, height, acquire_fence, callback, data);
 }
 
 void dnx_presenter_set_cursor(const uint32_t* rgba, uint32_t width, uint32_t height, int32_t xhot, int32_t yhot) {
