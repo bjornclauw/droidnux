@@ -85,39 +85,56 @@ object ExternalDesktop : CapturedTouchpad.Input {
     var keyboardShown by mutableStateOf(false)
 
     fun attach(activity: Activity) {
+        if (this.activity !== null && this.activity !== activity) {
+            // A second MainActivity (the launcher opened the app again) takes over.
+            // Its window is the one with the focus; the capture view and the service
+            // binding of the old one cannot capture the pointer or show anything.
+            Log.i(TAG, "another activity instance")
+            unbind()
+            captureView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            captureView = null
+            mouseCaptured = false
+        }
         this.activity = activity
+        displays?.unregisterDisplayListener(displayListener)
         displays = activity.getSystemService(DisplayManager::class.java).also {
             it.registerDisplayListener(displayListener, handler)
         }
         findDisplay()
     }
 
-    fun detach() {
+    /** The activity that owns this desktop went away; a stale one does not take the new one down. */
+    fun detach(activity: Activity) {
+        if (this.activity !== activity) return
         displays?.unregisterDisplayListener(displayListener)
         displays = null
         dismiss()
         captureView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         captureView = null
         unbind()
-        activity = null
+        this.activity = null
         resumed = false
         keyboardShown = false
     }
 
-    fun onResume() {
+    fun onResume(activity: Activity) {
+        // Back to an older instance after the newer one finished: it takes over again.
+        if (this.activity !== activity) attach(activity)
         resumed = true
         Log.i(TAG, "resume, display=${display?.name}")
         show()
     }
 
-    fun onPause() {
+    fun onPause(activity: Activity) {
+        if (this.activity !== activity) return
         resumed = false
         Log.i(TAG, "pause")
         dismiss()
     }
 
     /** The phone's window gained or lost the focus; the mouse follows the desktop while it is active. */
-    fun onWindowFocus(hasFocus: Boolean) {
+    fun onWindowFocus(activity: Activity, hasFocus: Boolean) {
+        if (this.activity !== activity) return
         if (hasFocus) captureMouse() else releaseMouse()
     }
 

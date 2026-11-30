@@ -105,17 +105,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ExternalDesktop.onResume()
+        ExternalDesktop.onResume(this)
     }
 
     override fun onPause() {
-        ExternalDesktop.onPause()
+        ExternalDesktop.onPause(this)
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        ExternalDesktop.onWindowFocus(hasFocus)
+        ExternalDesktop.onWindowFocus(this, hasFocus)
     }
 
     /** The mouse belongs to the desktop on the monitor (or, before capture is granted, still
@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
         ExternalDesktop.mouseEvent(event) || super.dispatchGenericMotionEvent(event)
 
     override fun onDestroy() {
-        ExternalDesktop.detach()
+        ExternalDesktop.detach(this)
         super.onDestroy()
     }
 
