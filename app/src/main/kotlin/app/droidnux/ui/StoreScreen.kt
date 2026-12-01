@@ -7,13 +7,18 @@ import androidx.compose.material3.SegmentedButton
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -42,6 +47,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -65,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -213,18 +220,15 @@ private fun installedItems(state: AppState): List<StoreItem> {
     // installed from its search (the catalog also lists apps Debian does not have installed).
     fun installed(item: StoreItem) =
         item.packages.first() in state.packages && (item.app != null || item.release != null || item.key in state.storePackages)
-    // An app installed from Flathub is listed as its Debian entry, whose page has both.
-    val items = state.storeItems.filter { item -> installed(item) || item.alternative?.let(::installed) == true }
-    val shown = items.flatMapTo(HashSet()) { listOfNotNull(it.key, it.alternative?.key) }
+    // An app installed from Flathub or backports is listed as its Debian entry, whose page has all sources.
+    val items = state.storeItems.filter { item -> item.sources.any(::installed) }
+    val shown = items.flatMapTo(HashSet()) { item -> item.sources.map { it.key } }
     return items + state.storePackages.filter { it in state.packages && it !in shown }.map { packageItem(app.droidnux.container.AppStore.Found(it, "")) }
 }
 
 /** The store's items whose currently installed source has an available update. */
 private fun updatedItems(state: AppState): List<StoreItem> =
-    state.storeItems.filter { item ->
-        val installed = listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages }
-        installed != null && installed.key in state.storeUpdates
-    }
+    state.storeItems.filter { item -> installedVariant(item, state)?.key in state.storeUpdates }
 
 // -- Home --------------------------------------------------------------------------------------
 
@@ -351,6 +355,7 @@ private enum class SearchSource(val label: Int) {
     ALL(R.string.store_all),
     INSTALLED(R.string.store_installed),
     DEBIAN(R.string.store_vendor_debian),
+    BACKPORTS(R.string.store_source_backports),
     FLATHUB(R.string.store_source_flathub),
     ARTCRAFT(R.string.store_source_artcraft),
     GITHUB(R.string.store_source_github),
@@ -358,9 +363,12 @@ private enum class SearchSource(val label: Int) {
     VENDOR(R.string.store_source_vendor),
 }
 
+/** The installed source of [item], if one of its alternatives is the installed one. */
+private fun installedVariant(item: StoreItem, state: AppState): StoreItem? =
+    item.sources.firstOrNull { it.packages.first() in state.packages }
+
 /** The variant a row would show: the installed one, or the item itself. */
-private fun shownItem(item: StoreItem, state: AppState): StoreItem =
-    listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
+private fun shownItem(item: StoreItem, state: AppState): StoreItem = installedVariant(item, state) ?: item
 
 /** The search source an item belongs to. */
 private fun searchSource(item: StoreItem): SearchSource = when {
@@ -372,11 +380,57 @@ private fun searchSource(item: StoreItem): SearchSource = when {
     }
     item.flatpakSource == AppStore.FLATHUB_REMOTE -> SearchSource.FLATHUB
     item.flatpakSource == AppStore.ARTCRAFT_REMOTE -> SearchSource.ARTCRAFT
+    item.packages.first().startsWith(AppStore.BACKPORTS) || item.key.startsWith(AppStore.BACKPORTS) -> SearchSource.BACKPORTS
     item.app?.vendor == R.string.store_vendor_microsoft -> SearchSource.MICROSOFT
     item.app?.vendor == R.string.store_vendor_github -> SearchSource.GITHUB
     item.app?.vendor != null || AppStore.isFromVendor(item.packages.first()) -> SearchSource.VENDOR
     AppStore.isFromGitHub(item.packages.first()) -> SearchSource.GITHUB
     else -> SearchSource.DEBIAN
+}
+
+/** The provider a source comes from, as its small mark. */
+private enum class ProviderMark(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: Int, val tint: Color? = null) {
+    DEBIAN(Icons.Debian, R.string.store_vendor_debian, Color(0xFFD70A53)),
+    FLATHUB(Icons.Flathub, R.string.store_source_flathub, Color(0xFF4A90E2)),
+    GITHUB(Icons.GitHub, R.string.store_source_github),
+    MICROSOFT(Icons.Microsoft, R.string.store_source_microsoft, Color(0xFF00A4EF)),
+    ARTCRAFT(Icons.Palette, R.string.store_source_artcraft, Color(0xFFE85E00)),
+    VENDOR(Icons.Package, R.string.store_source_vendor),
+}
+
+private fun providerMark(item: StoreItem): ProviderMark {
+    val pkg = item.packages.first()
+    return when {
+        item.release != null -> when (item.release.source) {
+            R.string.store_source_artcraft -> ProviderMark.ARTCRAFT
+            R.string.store_source_microsoft -> ProviderMark.MICROSOFT
+            else -> ProviderMark.GITHUB
+        }
+        item.flatpakSource == AppStore.FLATHUB_REMOTE -> ProviderMark.FLATHUB
+        item.flatpakSource == AppStore.ARTCRAFT_REMOTE -> ProviderMark.ARTCRAFT
+        // Backports are still Debian: one mark for the provider itself.
+        pkg.startsWith(AppStore.BACKPORTS) || item.key.startsWith(AppStore.BACKPORTS) -> ProviderMark.DEBIAN
+        item.app?.vendor == R.string.store_vendor_microsoft -> ProviderMark.MICROSOFT
+        item.app?.vendor == R.string.store_vendor_github -> ProviderMark.GITHUB
+        item.app?.vendor != null || AppStore.isFromVendor(pkg) -> ProviderMark.VENDOR
+        AppStore.isFromGitHub(pkg) -> ProviderMark.GITHUB
+        else -> ProviderMark.DEBIAN
+    }
+}
+
+/** Small marks of the providers an app has, beside its name. */
+@Composable
+private fun SourceLogos(item: StoreItem) {
+    val marks = item.sources.map(::providerMark).distinct()
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (mark in marks) {
+            Icon(
+                mark.icon, stringResource(mark.label),
+                tint = mark.tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
 }
 
 private fun LazyGridScope.rows(items: List<StoreItem>, state: AppState, viewModel: AppViewModel, nav: StoreNav) {
@@ -415,9 +469,7 @@ private fun Banner(items: List<StoreItem>, state: AppState, viewModel: AppViewMo
     // Keep the card on screen while its install or update runs; once it is installed its action
     // becomes Open, then the carousel moves on again.
     val installing = run {
-        val shown = items.getOrNull(pager.settledPage)?.let { item ->
-            listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
-        }
+        val shown = items.getOrNull(pager.settledPage)?.let { shownItem(it, state) }
         val job = shown?.let { state.storeJobs[it.key] }
         job is StoreJob.Queued || job is StoreJob.Running
     }
@@ -454,8 +506,8 @@ private fun Banner(items: List<StoreItem>, state: AppState, viewModel: AppViewMo
 
 @Composable
 private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel, compact: Boolean, nav: StoreNav) {
-    // A Debian card may be showing while its Flathub alternative is the installed one.
-    val shown = listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
+    // A Debian card may be showing while its Flathub or backports source is the installed one.
+    val shown = shownItem(item, state)
     val installed = shown.packages.first() in state.packages
     val launcher = launcherOf(shown, installed, viewModel)
     val job = state.storeJobs[shown.key]
@@ -470,8 +522,17 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     StoreIcon(item, launcher, state, viewModel, 40.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(item.name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(summaryOf(item), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                item.name, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            )
+                            SourceLogos(shown)
+                        }
+                        Text(
+                            summaryOf(item), fontSize = 13.sp, lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     // Only the main action: Remove is on the app's page.
                     StoreActions(shown, job, installed, launcher, state, viewModel, nav, compact = true)
@@ -491,7 +552,13 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 StoreIcon(item, launcher, state, viewModel, if (short) 40.dp else 56.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.name, fontSize = if (short) 18.sp else 24.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            item.name, fontSize = if (short) 18.sp else 24.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        SourceLogos(shown)
+                    }
                     Text(
                         "${stringResource(item.app?.vendor ?: R.string.store_vendor_debian)} · ${stringResource(item.category.label)}",
                         fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -503,7 +570,7 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
             } else {
                 Text(
                     summaryOf(item), fontSize = if (short) 13.sp else 15.sp, lineHeight = if (short) 18.sp else 22.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (short) 1 else 3, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (short) 2 else 3, overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StoreActions(shown, job, installed, launcher, state, viewModel, nav) }
@@ -538,7 +605,7 @@ private fun ListPage(
         if (query.isBlank()) filtered else StoreItem.search(
             filtered,
             query,
-            installed = { item -> listOfNotNull(item, item.alternative).any { it.packages.first() in state.packages } },
+            installed = { item -> item.sources.any { it.packages.first() in state.packages } },
         ) { resources.getString(it) }
     }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
@@ -619,8 +686,8 @@ private fun PageHeader(title: String, padding: PaddingValues, nav: StoreNav, tra
 
 @Composable
 private fun StoreRow(item: StoreItem, state: AppState, viewModel: AppViewModel, nav: StoreNav) {
-    // A Debian entry may be listed while its Flathub alternative is the installed one.
-    val shown = listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
+    // A Debian entry may be listed while its Flathub or backports source is the installed one.
+    val shown = shownItem(item, state)
     val job = state.storeJobs[shown.key]
     val installed = shown.packages.first() in state.packages
     val launcher = launcherOf(shown, installed, viewModel)
@@ -633,18 +700,19 @@ private fun StoreRow(item: StoreItem, state: AppState, viewModel: AppViewModel, 
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             StoreIcon(item, launcher, state, viewModel, 40.dp)
             Column(Modifier.weight(1f)) {
-                Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val summary = summaryOf(item)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Every item says where it comes from: Debian, Flathub, ArtCraft, GitHub, or a vendor.
                     Text(
-                        stringResource(sourceLabel(shown)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        item.name, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (summary.isNotEmpty()) {
-                        Text(summary, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    SourceLogos(shown)
+                }
+                val summary = summaryOf(item)
+                if (summary.isNotEmpty()) {
+                    Text(
+                        summary, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             StoreActions(shown, job, installed, launcher, state, viewModel, nav, compact = true)
@@ -657,24 +725,42 @@ private fun StoreRow(item: StoreItem, state: AppState, viewModel: AppViewModel, 
 
 /**
  * An app's page: what it is, its screenshots, its description, where it comes from. An app on
- * Debian and Flathub has a choice of the two: Debian's first, unless Flathub's is the installed one.
+ * Debian, its backports and Flathub has a choice of the sources: the installed one first.
  */
 @Composable
 private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, padding: PaddingValues, nav: StoreNav) {
-    val alternative = page.alternative
-    var useFlathub by rememberSaveable(page.key) {
-        mutableStateOf(alternative != null && alternative.packages.first() in state.packages && page.packages.first() !in state.packages)
+    val sources = page.sources
+    var chosenKey by rememberSaveable(page.key) {
+        mutableStateOf((sources.firstOrNull { it.packages.first() in state.packages } ?: page).key)
     }
-    val item = if (useFlathub && alternative != null) alternative else page
-    val job = state.storeJobs[item.key]
+    val item = sources.firstOrNull { it.key == chosenKey } ?: page
     val installed = item.packages.first() in state.packages
+    LaunchedEffect(page.key, sources.map { it.key }, installed) {
+        if (sources.size > 1 || !installed) viewModel.loadSourceVersions(sources)
+    }
+    val job = state.storeJobs[item.key]
     val update = item.key in state.storeUpdates
     val details = state.updateDetails[item.key]
     LaunchedEffect(item.key, update) { if (update) viewModel.loadUpdateDetails(item) }
     val launcher = launcherOf(item, installed, viewModel)
-    val version by produceState<String?>(initialValue = state.updateDetails[item.key]?.installed, item.key, item.packages, installed) {
-        value = if (installed) viewModel.storeVersion(item) ?: value else null
+    var versionLoaded by remember(item.key, installed) {
+        mutableStateOf(!installed || state.updateDetails[item.key]?.installed != null)
     }
+    val version by produceState<String?>(initialValue = state.updateDetails[item.key]?.installed, item.key, item.packages, installed) {
+        if (installed) {
+            value = viewModel.storeVersion(item) ?: value
+            versionLoaded = true
+        } else {
+            value = null
+            versionLoaded = false
+        }
+    }
+    val availableVersion = state.sourceVersions[item.key]
+        ?: item.version
+        ?: item.catalog?.version
+    val availableLoaded = state.sourceVersions.containsKey(item.key) ||
+        item.version != null ||
+        item.catalog?.version != null
     val compact = isCompact()
     // The actions beside the name need a tablet's width.
     val stacked = LocalConfiguration.current.screenWidthDp < 840
@@ -684,16 +770,59 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
     LaunchedEffect(item.key, catalog?.description) { viewModel.loadDescription(item) }
     val colors = MaterialTheme.colorScheme
     val uri = LocalUriHandler.current
+    val listState = rememberLazyListState()
+    val scrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+    }
+    val direction = LocalLayoutDirection.current
+    val density = LocalDensity.current
+    val headerTop = padding.calculateTopPadding()
+    val headerHeight = 56.dp
+    val headerBottomPx = with(density) { (headerTop + headerHeight).toPx() }
+    val iconSize = if (compact) 72.dp else 96.dp
+    val iconSizePx = with(density) { iconSize.toPx() }
+    // The head item's top is the big logo's top; when its bottom is behind the header, the small
+    // logo takes over. Reading the list layout keeps this exact during a scroll.
+    val logoVisible by remember(iconSizePx, headerBottomPx) {
+        derivedStateOf {
+            val head = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "head" }
+            head == null || head.offset + iconSizePx <= headerBottomPx
+        }
+    }
+    val contentPadding = PaddingValues(
+        start = padding.calculateStartPadding(direction),
+        top = headerTop + headerHeight,
+        end = padding.calculateEndPadding(direction),
+        bottom = padding.calculateBottomPadding(),
+    )
     val actions = @Composable {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.widthIn(max = 360.dp).animateContentSize()) {
-            if (alternative != null) {
+            if (sources.size > 1) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    for ((index, flathub) in listOf(false, true).withIndex()) {
+                    for ((index, source) in sources.withIndex()) {
+                        val version = state.sourceVersions[source.key]
+                            ?: state.updateDetails[source.key]?.available
+                            ?: source.version
+                            ?: source.catalog?.version
+                        val loaded = state.sourceVersions.containsKey(source.key) ||
+                            state.updateDetails.containsKey(source.key) ||
+                            source.version != null
                         SegmentedButton(
-                            selected = useFlathub == flathub,
-                            onClick = { useFlathub = flathub },
-                            shape = SegmentedButtonDefaults.itemShape(index, 2, ControlShape),
-                        ) { Text(stringResource(if (flathub) R.string.store_source_flathub else R.string.store_vendor_debian)) }
+                            selected = item.key == source.key,
+                            onClick = { chosenKey = source.key },
+                            shape = SegmentedButtonDefaults.itemShape(index, sources.size, ControlShape),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    stringResource(sourceLabel(source)), fontSize = 12.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                SourceVersion(version, loaded)
+                            }
+                        }
                     }
                 }
             }
@@ -701,30 +830,25 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
             if (job != null) JobStatus(job)
         }
     }
-    LazyColumn(
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        item(key = "back") {
-            IconButton(onClick = nav.back, modifier = Modifier.size(48.dp).clip(ControlShape).background(colors.surfaceContainerLow)) {
-                Icon(Icons.Back, stringResource(R.string.store_back), modifier = Modifier.size(22.dp))
-            }
-        }
-        item(key = "head") {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StoreIcon(item, launcher, state, viewModel, if (compact) 72.dp else 96.dp)
+                    StoreIcon(item, launcher, state, viewModel, iconSize)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(item.name, fontSize = if (compact) 24.sp else 30.sp, fontWeight = FontWeight.Medium)
                         val by = catalog?.developer?.takeIf { it.isNotEmpty() } ?: stringResource(item.app?.vendor ?: R.string.store_vendor_debian)
                         Text(by, fontSize = 15.sp, color = colors.onSurfaceVariant)
                         Text(stringResource(item.category.label), fontSize = 14.sp, color = colors.primary)
-                        if (version != null) {
-                            Text(
-                                "${stringResource(R.string.store_version)} $version",
-                                fontSize = 14.sp, color = colors.onSurfaceVariant,
-                            )
+                        when {
+                            installed -> VersionLine(version, versionLoaded)
+                            sources.size == 1 -> VersionLine(availableVersion, availableLoaded)
                         }
                     }
                     if (!stacked) actions()
@@ -758,7 +882,7 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
         if (shots.isNotEmpty()) {
             item(key = "shots") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(shots) { url ->
+                    items(shots, key = { it }) { url ->
                         Shot(url, item, state, viewModel, Modifier.height(if (short) 180.dp else if (compact) 200.dp else 280.dp).aspectRatio(16f / 9).clip(RowShape))
                     }
                 }
@@ -798,6 +922,63 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
                 }
             }
         }
+        }
+        AppDetailHeader(item, launcher, state, viewModel, padding, scrolled, logoVisible, nav)
+    }
+}
+
+@Composable
+private fun AppDetailHeader(
+    item: StoreItem,
+    launcher: String?,
+    state: AppState,
+    viewModel: AppViewModel,
+    padding: PaddingValues,
+    scrolled: Boolean,
+    logoVisible: Boolean,
+    nav: StoreNav,
+) {
+    val top = padding.calculateTopPadding()
+    val direction = LocalLayoutDirection.current
+    val colors = MaterialTheme.colorScheme
+    val solid by animateFloatAsState(if (scrolled) 1f else 0f, tween(180), label = "app header")
+    Box(
+        Modifier.fillMaxWidth().height(top + 56.dp)
+            .background(colors.background.copy(alpha = solid)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(
+                    start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
+                    top = top,
+                )
+                .height(56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = nav.back,
+                modifier = Modifier.size(48.dp).clip(ControlShape).background(colors.surfaceContainerLow),
+            ) {
+                Icon(Icons.Back, stringResource(R.string.store_back), modifier = Modifier.size(22.dp))
+            }
+            AnimatedVisibility(
+                visible = logoVisible,
+                modifier = Modifier.weight(1f),
+                enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.45f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.7f),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.padding(start = 8.dp)) {
+                        StoreIcon(item, launcher, state, viewModel, 32.dp)
+                    }
+                    Text(
+                        item.name, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -830,6 +1011,7 @@ private fun sourceLabel(item: StoreItem): Int = when {
     item.release != null -> item.release.source
     item.flatpakSource == AppStore.FLATHUB_REMOTE -> R.string.store_source_flathub
     item.flatpakSource == AppStore.ARTCRAFT_REMOTE -> R.string.store_source_artcraft
+    item.packages.first().startsWith(AppStore.BACKPORTS) || item.key.startsWith(AppStore.BACKPORTS) -> R.string.store_source_backports
     item.app?.vendor == R.string.store_vendor_microsoft -> R.string.store_source_microsoft
     item.app?.vendor != null -> item.app.vendor
     AppStore.isFromGitHub(item.packages.first()) -> R.string.store_source_github
@@ -844,23 +1026,57 @@ private fun Shot(url: String?, item: StoreItem, state: AppState, viewModel: AppV
     val bitmap by produceState<Bitmap?>(null, url) {
         value = url?.let { withContext(Dispatchers.IO) { viewModel.storeShot(it, width) } }
     }
+    val image = bitmap
     val colors = MaterialTheme.colorScheme
-    Crossfade(bitmap, modifier, tween(250), label = "shot") { image ->
-        if (image != null) {
-            Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-        } else {
-            Box(
-                Modifier.fillMaxSize().background(if (url == null) item.app?.let { Color(it.color).copy(alpha = 0.35f) } ?: colors.surfaceContainerHigh else colors.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (url == null) StoreIcon(item, null, state, viewModel, 96.dp)
-            }
+    if (image != null) {
+        Image(image.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+    } else {
+        Box(
+            modifier.background(if (url == null) item.app?.let { Color(it.color).copy(alpha = 0.35f) } ?: colors.surfaceContainerHigh else colors.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (url == null) StoreIcon(item, null, state, viewModel, 96.dp)
         }
     }
 }
 
 /** The update accent, as the Home's update note. */
 private val StoreUpdateColor = Color(0xFFF2C46D)
+
+/** A source's version, with a fixed line and a skeleton while it loads: the control never grows. */
+@Composable
+private fun SourceVersion(version: String?, loaded: Boolean) {
+    Box(Modifier.height(14.dp), contentAlignment = Alignment.Center) {
+        when {
+            !version.isNullOrBlank() -> Text(
+                version, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            !loaded -> Box(
+                Modifier.width(30.dp).height(7.dp).clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
+            )
+        }
+    }
+}
+
+/** The installed or available version under an app's name, reserving its line while it loads. */
+@Composable
+private fun VersionLine(version: String?, loaded: Boolean) {
+    Box(Modifier.height(18.dp), contentAlignment = Alignment.CenterStart) {
+        when {
+            !version.isNullOrBlank() -> Text(
+                "${stringResource(R.string.store_version)} $version",
+                fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            !loaded -> Box(
+                Modifier.width(72.dp).height(9.dp).clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
+            )
+        }
+    }
+}
 
 /** The installed apps beside the search bar: their count, and a badge when updates wait. */
 @Composable
@@ -1042,7 +1258,7 @@ private fun StoreActions(
                 ) { Text(stringResource(if (job is StoreJob.Failed) R.string.action_retry else R.string.store_update)) }
             }
             // The desktop's own packages stay (the search finds them too).
-            val removable = item.packages.none { it in app.droidnux.container.DesktopEnvironment.desktopPackages }
+            val removable = item.packages.none { it.removePrefix(AppStore.BACKPORTS) in app.droidnux.container.DesktopEnvironment.desktopPackages }
             if (removable && (!compact || (launcher == null && !update))) {
                 TextButton(onClick = { nav.remove(item) }) { Text(stringResource(R.string.store_remove)) }
             }

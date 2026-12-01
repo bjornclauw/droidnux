@@ -143,6 +143,9 @@ object AppStore {
 
     /** Where a package comes from outside Debian: its vendor's apt repository, or a release on GitHub. */
     fun isFromVendor(pkg: String) = pkg in VendorRepository.BY_PACKAGE
+
+    /** The lines adding a vendor's apt repository, for reading its package versions before install. */
+    fun vendorSetupScript(pkg: String): String? = VendorRepository.BY_PACKAGE[pkg]?.setupScript()
     fun isFromGitHub(pkg: String) = pkg in GITHUB
 
     private fun githubDeb(pkg: String) = "/tmp/droidnux-$pkg.deb"
@@ -299,6 +302,12 @@ object AppStore {
     fun parseFlatpakVersions(output: String): Pair<String?, String?> {
         val lines = output.lineSequence().toList()
         return lines.getOrNull(0)?.takeIf { it.isNotBlank() } to lines.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    /** Only the installed version of a Flatpak app: no remote query. */
+    fun flatpakInstalledScript(id: String): String {
+        require(isFlatpakId(id)) { "not a Flatpak app id" }
+        return "flatpak info --system $id 2>/dev/null | sed -n 's/^ *Version: *//p' | head -1"
     }
 
     /** GitHub release notes as plain lines: decoded entities, no Markdown headings, links or bold. */

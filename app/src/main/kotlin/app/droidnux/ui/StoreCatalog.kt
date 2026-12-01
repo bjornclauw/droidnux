@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import app.droidnux.R
 import app.droidnux.container.AppCatalog
 import app.droidnux.container.AppStore
+import app.droidnux.container.BackportsCatalog
 
 /**
  * The store's categories, each with the freedesktop categories it shows as filters
@@ -205,9 +206,9 @@ data class ReleaseSource(val repo: String, val slug: String, val source: Int)
 /**
  * What the store shows: one of its own apps ([app]), with Debian's catalog entry for it when
  * there is one ([catalog]), or an app of the catalog alone. [key] names its apt jobs: the
- * store's id, or the package. A Flathub app's package is "flatpak:<id>" ([flathub]): alone, or
- * as the [alternative] of a Debian one. An ArtCraft app is a .deb from its GitHub release
- * ([release]).
+ * store's id, or the package. The same app from other sources is in [alternatives]: Debian's
+ * backports ("backports:<package>", at [version]) and Flathub ("flatpak:<id>"). An ArtCraft app
+ * is a .deb from its GitHub release ([release]).
  */
 data class StoreItem(
     val key: String,
@@ -218,7 +219,9 @@ data class StoreItem(
     val category: StoreCategory,
     val app: StoreApp? = null,
     val catalog: AppCatalog.App? = null,
-    val alternative: StoreItem? = null,
+    val alternatives: List<StoreItem> = emptyList(),
+    /** The version the source's catalog knows ("26.8.2.2"), when it knows one. */
+    val version: String? = null,
     /** A remote icon (AppViewModel.storeIcon): "artcraft:<slug>", "url:<address>", or a local name. */
     val iconName: String? = null,
     /** An app installed from its GitHub release .deb (its [packages] is the package name). */
@@ -226,11 +229,17 @@ data class StoreItem(
 ) {
     val flathub: Boolean get() = packages.first().startsWith(AppStore.FLATPAK)
 
+    /** The Flathub source, when there is one. */
+    val alternative: StoreItem? get() = alternatives.firstOrNull { it.flathub }
+
+    /** This item and its [alternatives]: the choice its page offers. */
+    val sources: List<StoreItem> get() = listOf(this) + alternatives
+
     /** The Flatpak remote ("flathub" or "artcraft-oci"), null for a Debian package. */
     val flatpakSource: String? get() = if (flathub) AppStore.flatpakRemote(packages.first().removePrefix(AppStore.FLATPAK)) else null
 
     /** The store icon's name (see AppStore.downloadIcons); a Flathub app's is its AppStream id, the [key]. */
-    val icon: String get() = iconName ?: app?.icon ?: if (flathub) key else packages.first()
+    val icon: String get() = iconName ?: app?.icon ?: if (flathub) key else packages.first().removePrefix(AppStore.BACKPORTS)
 
     companion object {
         fun curated(catalog: Map<String, AppCatalog.App>, flathub: Map<String, AppCatalog.App> = emptyMap()): List<StoreItem> =
@@ -242,9 +251,14 @@ data class StoreItem(
         /**
          * The store's apps, then the rest of Debian's catalog, then Flathub's apps Debian lacks: those
          * with screenshots first, by name. An app also on Flathub (the same AppStream id, or the
-         * store's [StoreApp.flathub]) has it as its [alternative].
+         * store's [StoreApp.flathub]) or in Debian's [backports] (package to version) has them as
+         * its [alternatives].
          */
-        fun all(catalog: List<AppCatalog.App>, flathub: List<AppCatalog.App> = emptyList()): List<StoreItem> {
+        fun all(
+            catalog: List<AppCatalog.App>,
+            flathub: List<AppCatalog.App> = emptyList(),
+            backports: Map<String, String> = emptyMap(),
+        ): List<StoreItem> {
             val byPackage = LinkedHashMap<String, AppCatalog.App>()
             for (app in catalog) byPackage.putIfAbsent(app.pkg, app)
             val flatpaks = flathub.associateBy { it.id.removeSuffix(".desktop") }
@@ -255,14 +269,31 @@ data class StoreItem(
             val rest = byPackage.values.filter { it.pkg !in taken }.sortedWith(order)
                 .map { StoreItem(it.pkg, it.name, it.summary, listOf(it.pkg), StoreCategory.of(it.categories), catalog = it) }
             fun flatpakItem(app: AppCatalog.App) =
-                StoreItem(AppStore.FLATPAK + app.id, app.name, app.summary, listOf(AppStore.FLATPAK + app.pkg), StoreCategory.of(app.categories), catalog = app)
-            val debian = (curated + rest).map { item ->
+                StoreItem(
+                    AppStore.FLATPAK + app.id, app.name, app.summary, listOf(AppStore.FLATPAK + app.pkg),
+                    StoreCategory.of(app.categories), catalog = app, version = app.version,
+                )
+            fun backportsItem(item: StoreItem) = backports[item.packages.first()]?.let { version ->
+                item.copy(
+                    key = AppStore.BACKPORTS + item.key,
+                    packages = item.packages.map { if (it in backports) AppStore.BACKPORTS + it else it },
+                    version = BackportsCatalog.shortVersion(version),
+                )
+            }
+            fun isDebianSource(item: StoreItem): Boolean {
+                val pkg = item.packages.first()
+                return item.release == null && !pkg.startsWith(AppStore.FLATPAK) &&
+                    !AppStore.isFromVendor(pkg) && !AppStore.isFromGitHub(pkg)
+            }
+            val paired = HashSet<String>()
+            val listed = (curated + rest).map { item ->
                 val flatpak = (item.app?.flathub ?: item.catalog?.id?.removeSuffix(".desktop"))
                     ?.let { flatpaks[it] ?: flatpakIds[it] }
-                flatpak?.let { item.copy(alternative = flatpakItem(it)) } ?: item
+                flatpak?.let { paired += it.id }
+                val backport = if (isDebianSource(item)) backportsItem(item) else null
+                item.copy(alternatives = listOfNotNull(backport, flatpak?.let(::flatpakItem)))
             }
-            val paired = debian.mapNotNullTo(HashSet()) { it.alternative?.catalog?.id }
-            return debian + flathub.filter { it.id !in paired }.sortedWith(order).map(::flatpakItem)
+            return listed + flathub.filter { it.id !in paired }.sortedWith(order).map(::flatpakItem)
         }
 
         /**

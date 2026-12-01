@@ -25,7 +25,7 @@ object FlathubCatalog {
      * missing, older than a week or in another language. Blocking. An old index is kept
      * when the download fails; with none, throws.
      */
-    fun load(dir: File, language: String): List<AppCatalog.App> = AppCatalog.loadIndex(File(dir, "flathub.tsv"), language) {
+    fun load(dir: File, language: String): List<AppCatalog.App> = AppCatalog.loadIndex(File(dir, "flathub.tsv"), language, format = 3) {
         AppStore.open(CATALOG_URL).use { parse(GZIPInputStream(it.buffered()), language) }
     }
 
@@ -66,6 +66,9 @@ object FlathubCatalog {
                             // "app/org.kde.kmplot/aarch64/stable"
                             c.bundle = parser.nextText().trim().split('/').getOrNull(1)?.takeIf(AppStore::isFlatpakId)
                             path.removeAt(path.size - 1)
+                        }
+                        tag == "release" && path.size >= 3 -> {
+                            c.version = c.version ?: parser.getAttributeValue(null, "version")?.trim()?.takeIf { it.isNotEmpty() }
                         }
                         path.size == 3 && tag == "description" -> {
                             for ((l, text) in markup(parser, lang)) c.descriptions[l] = text
@@ -150,6 +153,7 @@ object FlathubCatalog {
         val keywords = ArrayList<String>()
         val screenshots = ArrayList<String>()
         var shot: Pair<String?, Int>? = null
+        var version: String? = null
 
         fun app(language: String): AppCatalog.App? {
             if (type != "desktop-application" && type != "desktop" || id.isEmpty()) return null
@@ -159,6 +163,7 @@ object FlathubCatalog {
                 AppCatalog.clean(keywords.distinct().joinToString(" ")), AppCatalog.clean(AppCatalog.pick(developers, language).orEmpty()),
                 homepage?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
                 AppCatalog.pick(descriptions, language).orEmpty(),
+                version,
             )
         }
     }

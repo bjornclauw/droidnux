@@ -6,6 +6,7 @@ package is installed, how updates are found, and where its metadata and icon com
 | Source | Used for | Install | Updates |
 | --- | --- | --- | --- |
 | Debian archive (`deb.debian.org`) | Most store apps and tools | `apt-get install` | `apt-get install --only-upgrade <packages>` |
+| Debian backports (`trixie-backports`) | Newer releases built for stable | `apt-get install -t trixie-backports` | per-package apt |
 | Vendor apt repositories | Visual Studio Code, Firefox, Brave, Sublime Text/Merge, Element, GitHub CLI | `apt-get install` after adding the vendor's repository | per-package apt |
 | Flathub (`dl.flathub.org`) | Flatpak apps | `flatpak install --system flathub <id>` | `flatpak update --system <id>` |
 | GitHub releases (`github.com/storytold/*`) | The 17 ArtCraft apps | Download `<app>-<version>-linux-aarch64.deb`, then `apt-get install ./file.deb` | Check `/releases/latest`, download the newer arm64 `.deb`, install it |
@@ -25,6 +26,14 @@ but not used by the store entries.
   never runs a full `apt-get upgrade`.
 - Icons: Debian's AppStream icon archive.
 - Verification: apt's normal Release/InRelease signatures.
+
+## Debian backports
+
+- Catalog: Debian's `trixie-backports` package list, cached for a week in `store/backports.tsv`.
+- The store adds the backports source when installing a package from it (`AppStore.BACKPORTS`).
+- The app page offers stable and backports side by side, and starts on the installed one.
+- Versions come from the backports index; updates are per installed package, through apt.
+- Backports packages keep the `backports:` prefix in store keys; apt receives the plain package name.
 
 ## Vendor apt repositories
 

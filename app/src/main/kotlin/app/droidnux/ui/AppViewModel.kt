@@ -13,6 +13,7 @@ import app.droidnux.R
 import app.droidnux.container.AppCatalog
 import app.droidnux.container.FlathubCatalog
 import app.droidnux.container.AppStore
+import app.droidnux.container.BackportsCatalog
 import app.droidnux.container.CommandResult
 import app.droidnux.container.Component
 import app.droidnux.container.Container
@@ -151,6 +152,8 @@ data class AppState(
     val storeUpdates: Set<String> = emptySet(),
     /** Long descriptions fetched from apt for items the catalogs had none for, by item key. */
     val storeDescriptions: Map<String, String> = emptyMap(),
+    /** Available versions of the store's sources, by item key. */
+    val sourceVersions: Map<String, String> = emptyMap(),
     /** Installed/available versions and notes for items with an update, by item key. */
     val updateDetails: Map<String, UpdateDetails> = emptyMap(),
     val storeSearch: StoreSearch? = null,
@@ -204,6 +207,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var storeIconsJob: Job? = null
     private var catalogJob: Job? = null
     private val descriptionJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val sourceVersionJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val updateDetailJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val storeShotsDir = File(application.cacheDir, "store-shots")
 
@@ -373,10 +377,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyStoreUpdateKeys(updates: AppStore.StoreUpdates) {
         val keys = _state.value.storeItems.flatMap { item ->
-            listOfNotNull(item, item.alternative).filter { candidate ->
+            item.sources.filter { candidate ->
                 candidate.packages.any { pkg ->
+                    val name = pkg.removePrefix(AppStore.BACKPORTS)
                     if (pkg.startsWith(AppStore.FLATPAK)) pkg.removePrefix(AppStore.FLATPAK) in updates.flatpak
-                    else pkg.substringBefore(':') in updates.apt
+                    else name.substringBefore(':') in updates.apt
                 }
             }.map { it.key }
         }.toSet()
@@ -590,7 +595,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 StoreItem.search(
                     items,
                     query,
-                    installed = { item -> listOfNotNull(item, item.alternative).any { it.packages.first() in packages } },
+                    installed = { item -> item.sources.any { it.packages.first() in packages } },
                 ) { app.getString(it) }
             }
             _state.update { it.copy(storeSearch = StoreSearch(query, results)) }
@@ -621,15 +626,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             // Debian's alone if Flathub's cannot be had.
             val flathub = withContext(Dispatchers.IO) { runCatching { FlathubCatalog.load(dir, language) } }.getOrDefault(emptyList())
-            val items = withContext(Dispatchers.Default) { StoreItem.all(catalog, flathub) }
+            // Empty when the backports index cannot be read; the stable source still works.
+            val backports = withContext(Dispatchers.IO) { runCatching { BackportsCatalog.load(dir) }.getOrDefault(emptyMap()) }
+            val items = withContext(Dispatchers.Default) { StoreItem.all(catalog, flathub, backports) }
             _state.update { it.copy(storeItems = items, storeCatalog = CatalogState.READY) }
+            // A query typed while the catalog was still loading gets the new apps too.
+            _state.value.storeSearch?.query?.takeIf { it.isNotBlank() }?.let(::storeSearch)
         }
     }
 
     /** The long apt description of a Debian item the catalogs had none for, once. */
     fun loadDescription(item: StoreItem) {
         if (!item.catalog?.description.isNullOrEmpty()) return
-        val pkg = item.packages.first()
+        val pkg = item.packages.first().removePrefix(AppStore.BACKPORTS)
         if (pkg.startsWith(AppStore.FLATPAK) || item.release != null) return
         if (!AppStore.isPackageName(pkg)) return
         if (_state.value.storeDescriptions.containsKey(item.key) || !descriptionJobs.add(item.key)) return
@@ -646,26 +655,84 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The installed version of [item], as its app page shows it; null when it is not installed. */
     suspend fun storeVersion(item: StoreItem): String? {
-        val pkg = item.packages.first()
+        val original = item.packages.first()
+        val pkg = original.removePrefix(AppStore.BACKPORTS)
         return withContext(Dispatchers.IO) {
             when {
                 item.release != null -> AppStore.installedVersion(rootfs, pkg)
                 pkg.startsWith(AppStore.FLATPAK) -> {
                     val id = pkg.removePrefix(AppStore.FLATPAK)
-                    if (!AppStore.isFlatpakId(id)) null else {
-                        runCatching {
-                            AppStore.parseFlatpakVersions(
-                                container.shell(_state.value.distro, AppStore.flatpakVersionsScript(id)).output,
-                            ).first
-                        }.getOrNull()
-                    }
-                }
-                AppStore.isPackageName(pkg) -> {
-                    runCatching {
-                        AppStore.parseVersions(
-                            container.shell(_state.value.distro, AppStore.versionsScript(pkg)).output,
+                    if (!AppStore.isFlatpakId(id)) null else runCatching {
+                        AppStore.parseFlatpakVersions(
+                            container.shell(_state.value.distro, AppStore.flatpakInstalledScript(id)).output,
                         ).first
                     }.getOrNull()
+                }
+                // dpkg's status file, not a shell: the installed version is local and quick.
+                else -> AppStore.installedVersion(rootfs, pkg)
+            }
+        }
+    }
+
+    /** Loads the versions of [items]' sources, for an app page's source choice. */
+    fun loadSourceVersions(items: List<StoreItem>) = items.forEach(::loadSourceVersion)
+
+    /** Loads one source's version once; a backport's is already in [StoreItem.version]. */
+    fun loadSourceVersion(item: StoreItem) {
+        val known = item.version?.takeIf { it.isNotBlank() }
+        if (known != null) {
+            if (_state.value.sourceVersions[item.key] != known) {
+                _state.update { it.copy(sourceVersions = it.sourceVersions + (item.key to known)) }
+            }
+            return
+        }
+        if (_state.value.sourceVersions.containsKey(item.key) || !sourceVersionJobs.add(item.key)) return
+        viewModelScope.launch {
+            try {
+                val version = storeAvailableVersion(item).orEmpty()
+                _state.update { it.copy(sourceVersions = it.sourceVersions + (item.key to version)) }
+            } finally {
+                sourceVersionJobs -= item.key
+            }
+        }
+    }
+
+    /** The version a source offers, for its choice in an app page; null when it cannot be read. */
+    suspend fun storeAvailableVersion(item: StoreItem): String? {
+        item.version?.takeIf { it.isNotBlank() }?.let { return it }
+        val original = item.packages.first()
+        val pkg = original.removePrefix(AppStore.BACKPORTS)
+        val release = item.release
+        return withContext(Dispatchers.IO) {
+            when {
+                release != null -> runCatching {
+                    AppStore.latestRelease(release.repo, release.slug)
+                }.getOrNull()?.version
+                original.startsWith(AppStore.BACKPORTS) -> item.version
+                original.startsWith(AppStore.FLATPAK) -> {
+                    val id = original.removePrefix(AppStore.FLATPAK)
+                    if (!AppStore.isFlatpakId(id)) null else runCatching {
+                        val installed = original in _state.value.packages
+                        val output = container.shell(
+                            _state.value.distro,
+                            if (installed) AppStore.flatpakInstalledScript(id) else AppStore.flatpakVersionsScript(id),
+                        ).output
+                        val versions = AppStore.parseFlatpakVersions(output)
+                        if (installed) versions.first else versions.second ?: versions.first
+                    }.getOrNull()
+                }
+                AppStore.isPackageName(pkg) -> {
+                    suspend fun policy() = runCatching {
+                        AppStore.parseVersions(container.shell(_state.value.distro, AppStore.versionsScript(pkg)).output).second
+                    }.getOrNull()
+                    val known = policy()
+                    if (known != null || !AppStore.isFromVendor(pkg)) known else {
+                        // A vendor's package list is not in apt until its repository is added.
+                        AppStore.vendorSetupScript(pkg)?.let { script ->
+                            runCatching { container.shell(_state.value.distro, script) }
+                        }
+                        policy()
+                    }
                 }
                 else -> null
             }
@@ -675,7 +742,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Installed/available versions and, for GitHub releases, the release notes of an update. */
     fun loadUpdateDetails(item: StoreItem) {
         if (item.key !in _state.value.storeUpdates) return
-        val pkg = item.packages.first()
+        val original = item.packages.first()
+        val pkg = original.removePrefix(AppStore.BACKPORTS)
+        val backport = original.startsWith(AppStore.BACKPORTS)
         val flatpak = pkg.startsWith(AppStore.FLATPAK)
         if (flatpak) {
             if (!AppStore.isFlatpakId(pkg.removePrefix(AppStore.FLATPAK))) return
@@ -709,7 +778,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val versions = runCatching {
                             AppStore.parseVersions(container.shell(_state.value.distro, AppStore.versionsScript(pkg)).output)
                         }.getOrNull()
-                        UpdateDetails(versions?.first, versions?.second)
+                        UpdateDetails(versions?.first, if (backport) item.version else versions?.second)
                     }
                 }
             }

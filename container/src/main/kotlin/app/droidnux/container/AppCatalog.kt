@@ -29,6 +29,8 @@ object AppCatalog {
         val developer: String,
         val homepage: String?,
         val description: String,
+        /** The latest version the catalog lists, when it does. */
+        val version: String? = null,
     )
 
     // AppStream's own copy: the archive's (dists/trixie/main/dep11) waits for point releases,
@@ -60,8 +62,8 @@ object AppCatalog {
      * The apps of [index] when it is in [language] and under a week old; else what [fetch] reads
      * (a download), written as the new index. An old index is kept when [fetch] fails; with none, throws.
      */
-    internal fun loadIndex(index: File, language: String, fetch: () -> List<App>): List<App> {
-        val header = "$FORMAT\t$language"
+    internal fun loadIndex(index: File, language: String, format: Int = FORMAT, fetch: () -> List<App>): List<App> {
+        val header = "$format\t$language"
         val current = index.isFile && index.bufferedReader().use { it.readLine() } == header
         if (!current || System.currentTimeMillis() - index.lastModified() > MAX_AGE_MS) {
             try {
@@ -76,7 +78,7 @@ object AppCatalog {
                             listOf(
                                 app.id, app.pkg, app.name, app.summary, app.categories.joinToString(";"),
                                 app.screenshots.joinToString(" "), app.keywords, app.developer, app.homepage.orEmpty(),
-                                app.description.replace('\n', NEWLINE),
+                                app.description.replace('\n', NEWLINE), app.version.orEmpty(),
                             ).joinToString("\t"),
                         )
                         out.newLine()
@@ -94,7 +96,7 @@ object AppCatalog {
                 if (f.size < 10) return@mapNotNull null
                 App(
                     f[0], f[1], f[2], f[3], f[4].split(';').filter { it.isNotEmpty() }, f[5].split(' ').filter { it.isNotEmpty() },
-                    f[6], f[7], f[8].ifEmpty { null }, f[9].replace(NEWLINE, '\n'),
+                    f[6], f[7], f[8].ifEmpty { null }, f[9].replace(NEWLINE, '\n'), f.getOrNull(10)?.takeIf { it.isNotEmpty() },
                 )
             }.toList()
         }
