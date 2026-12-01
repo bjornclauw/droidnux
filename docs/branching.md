@@ -122,5 +122,24 @@ See `docs/store-sources.md` for package sources and
 - `main` = `upstream/main` at `2883867`.
 - `external-monitor` = our long-lived feature branch; this document lives there.
 - `upstream-mirror` = `upstream/burrow` at `f66d970`.
-- Our fork (`origin`) has only `main` and `external-monitor`; upstream-only
-  branches were removed from the fork. They remain on `upstream` for reference.
+- `feature/burrow-upgrade` = the first upstream merge, from `external-monitor`
+  onto `upstream-mirror` (`f66d970`). It builds, passes `:container:testDebugUnitTest`,
+  `:app:assembleDebug` and `:app:lintDebug`.
+- Our fork (`origin`) has `main`, `external-monitor` and
+  `feature/burrow-upgrade`; upstream-only branches were removed from the fork.
+  They remain on `upstream` for reference.
+
+### What the first merge took
+
+From upstream: cameras, the no-FUSE document portal and Flatpak file access,
+systemd-less services (`logind`, `systemctl`, `journalctl`, timers), orientation,
+network and Bluetooth in Plasma, pointer settings, AppImages, `InstallService`,
+the session-killed notice, and the newer Burrow runtime.
+
+Kept ours: the external-monitor display/presenter work, the phone UI, and the
+Store (ArtCraft/SolidCraft, per-app updates, sources, search, details).
+
+Deferred: upstream’s Store backports/vendor repositories and its updates page.
+`BackportsCatalog.kt` and `VendorRepository.kt` are present but not wired into
+our Store yet; port them deliberately on a `feature/store-*` branch.
+
