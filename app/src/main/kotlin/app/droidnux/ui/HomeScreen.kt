@@ -36,7 +36,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -138,7 +137,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -165,7 +163,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -174,9 +171,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -198,7 +192,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -1366,8 +1359,6 @@ private fun SettingsTab(
     // Two panes wherever both get a usable width: a sideways phone and any tablet.
     if (maxWidth < 520.dp) {
         BackHandler(enabled = category != null) { onCategory(null) }
-        // How far the pages are pulled down, the same for every page.
-        val reach = remember { mutableFloatStateOf(0f) }
         AnimatedContent(
             category,
             transitionSpec = {
@@ -1379,19 +1370,18 @@ private fun SettingsTab(
             label = "category",
         ) { page ->
             ReachPage(
-                reach,
                 padding = padding,
-            ) { open ->
+            ) {
                 if (page == null) {
                     Text(
                         stringResource(R.string.tab_settings), fontSize = 24.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 4.dp).reachTitle(open),
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                     CategoryGroups(categories, selected = null, updates = updates, summary = summary) { onCategory(it) }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = { onCategory(null) }, shape = ControlShape) { Icon(Icons.Back, stringResource(R.string.action_back)) }
-                        Text(stringResource(page.title), fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.reachTitle(open))
+                        Text(stringResource(page.title), fontSize = 22.sp, fontWeight = FontWeight.Medium)
                     }
                     pageContent(page)
                 }
@@ -1445,70 +1435,20 @@ private fun SettingsTab(
 }
 
 /**
- * A Settings page on a phone, usable with one hand: pulled down at its top, it slides down to where the
- * thumb reaches; scrolling up brings it back before the page scrolls. [reach] is
- * how far it is pulled, in pixels. [content] gets how far down it is (0 to 1), for [reachTitle].
+ * A Settings page on a phone: a normal scrolling column. The old one-hand pull-down moved the whole
+ * page down and left a blank top half; the page keeps its place now.
  */
 @Composable
 private fun ReachPage(
-    reach: MutableFloatState,
     padding: PaddingValues,
-    content: @Composable ColumnScope.(open: () -> Float) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    val max = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.35f).dp.toPx() }
-    fun open() = (reach.floatValue / max).coerceIn(0f, 1f)
-    val connection = remember(max) {
-        object : NestedScrollConnection {
-            // Up: the header closes first.
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y >= 0 || reach.floatValue <= 0f) return Offset.Zero
-                val take = minOf(-available.y, reach.floatValue)
-                reach.floatValue -= take
-                return Offset(0f, -take)
-            }
-
-            // Down past the top, by the finger only (not a fling): the header opens.
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y <= 0 || source != NestedScrollSource.UserInput) return Offset.Zero
-                val take = minOf(available.y, max - reach.floatValue)
-                reach.floatValue += take
-                return Offset(0f, take)
-            }
-
-            // Let go half way: open or closed, whichever the flick or the nearer end says.
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val now = reach.floatValue
-                if (now <= 0f || now >= max) return Velocity.Zero
-                val target = when {
-                    available.y > REACH_FLICK -> max
-                    available.y < -REACH_FLICK -> 0f
-                    now > max / 2 -> max
-                    else -> 0f
-                }
-                animate(now, target, animationSpec = tween(280, easing = Emphasized)) { value, _ -> reach.floatValue = value }
-                return if (target == max) available else Velocity.Zero
-            }
-        }
-    }
-    // The page moves down by the pull: placed again each frame, never measured again.
     val scroll = rememberScrollState()
     Column(
-        Modifier.fillMaxSize().nestedScroll(connection).offset { IntOffset(0, reach.floatValue.roundToInt()) }
-            .fadingEdges(scroll).verticalScroll(scroll).padding(padding),
+        Modifier.fillMaxSize().fadingEdges(scroll).verticalScroll(scroll).padding(padding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) { content(::open) }
+    ) { content() }
 }
-
-/** A page's title growing to big type, upwards from its bottom left, as the page is pulled down. */
-private fun Modifier.reachTitle(open: () -> Float) = graphicsLayer {
-    val scale = 1 + 0.45f * open()
-    scaleX = scale
-    scaleY = scale
-    transformOrigin = TransformOrigin(0f, 1f)
-}
-
-/** Pixels a second: a flick at least this fast opens or closes the reach header. */
-private const val REACH_FLICK = 300f
 
 /**
  * The categories in their groups, each under its header: rows joined into one block, its outer corners round.
