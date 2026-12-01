@@ -204,17 +204,26 @@ public:
         return surface_ != nullptr;
     }
 
+    /**
+     * The surface has an area to draw on. ANativeWindow can report 0x0 while a display is being
+     * attached or its mode changes; ASurfaceTransaction_setGeometry aborts on an empty destination.
+     */
+    bool windowReadyLocked() const {
+        return surface_ != nullptr && windowWidth_ > 0 && windowHeight_ > 0;
+    }
+
     bool present(const void* pixels, uint32_t width, uint32_t height, uint32_t stride, dnx_pixel_format,
                  const dnx_box* rects, int count) {
         auto start = std::chrono::steady_clock::now();
         std::lock_guard lock(mutex_);
+        if (width == 0 || height == 0) return false;
         if (width != width_ || height != height_) {
             reallocateFramesLocked(width, height);
         }
         setShownSizeLocked(width, height);
         recordDamageLocked(rects, count);
         if (count > 0) pending_ = true;
-        if (!pending_ || surface_ == nullptr) return false;
+        if (!pending_ || !windowReadyLocked()) return false;
 
         int index = -1;
         for (int i = 0; i < kBufferCount; i++) {
@@ -283,7 +292,8 @@ public:
                        dnx_buffer_callback callback, void* data) {
         auto start = std::chrono::steady_clock::now();
         std::lock_guard lock(mutex_);
-        if (surface_ == nullptr) return false;
+        // A 0x0 window (display being attached or changing mode) would make setGeometry abort.
+        if (width == 0 || height == 0 || !windowReadyLocked()) return false;
         setShownSizeLocked(width, height);
         ASurfaceTransaction* t = ASurfaceTransaction_create();
         // The client's frame fence, if it had one: SurfaceFlinger waits for the
