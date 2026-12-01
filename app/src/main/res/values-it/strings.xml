@@ -238,7 +238,7 @@
     <string name="check_microphone">Microfono</string>
     <string name="check_microphone_text">Per le app Linux che registrano audio</string>
     <string name="home_last_session">Il desktop come l’hai lasciato</string>
-    <string name="tab_store">Store</string>
+    <string name="tab_store">App</string>
     <string name="home_edit">Modifica</string>
     <string name="home_done">Fine</string>
     <string name="home_edit_hint">Trascina per riordinare</string>
@@ -252,14 +252,26 @@
     <string name="store_all">Tutte</string>
     <string name="store_installed">Installate</string>
     <string name="store_featured">In evidenza</string>
+    <string name="store_updates">Aggiornamenti</string>
+    <string name="store_no_updates">Nessun aggiornamento al momento.</string>
     <string name="store_development">Sviluppo</string>
     <string name="store_office">Ufficio</string>
     <string name="store_graphics">Grafica</string>
     <string name="store_source_artcraft" translatable="false">ArtCraft</string>
-    <string name="store_artcraft" translatable="false">ArtCraft</string>
+    <string name="store_source_github" translatable="false">GitHub</string>
+    <string name="store_source_microsoft" translatable="false">Microsoft</string>
+    <string name="store_source">Origine</string>
     <string name="store_update">Aggiorna</string>
     <string name="store_updating">Aggiornamento…</string>
+    <string name="store_update_details">Dettagli aggiornamento</string>
+    <string name="store_installed_version">Versione installata</string>
+    <string name="store_available_version">Versione disponibile</string>
+    <string name="store_whats_new">Novità</string>
+    <string name="store_update_loading">Caricamento dettagli…</string>
+    <string name="store_no_update_details">Nessun dettaglio disponibile.</string>
     <string name="store_downloading">Download in corso…</string>
+    <string name="store_downloading_percent">Download in corso… %1$d%%</string>
+    <string name="store_checksum_failed">Il pacchetto scaricato non corrisponde al checksum.</string>
     <string name="store_release_read_failed">Impossibile leggere l’ultima versione</string>
     <string name="store_media">Multimedia</string>
     <string name="store_internet">Internet</string>
@@ -276,7 +288,7 @@
     <string name="store_searching">Ricerca…</string>
     <string name="store_results">Risultati</string>
     <string name="store_no_results">Nessun risultato per “%1$s”.</string>
-    <string name="store_installed_empty">Nessuna app installata dallo Store.</string>
+    <string name="store_installed_empty">Nessuna app installata.</string>
     <string name="store_code">Editor di codice con estensioni, terminale e Git.</string>
     <string name="store_kate">L’editor di testo di KDE, per il codice.</string>
     <string name="store_kdevelop">L’ambiente di sviluppo di KDE.</string>
@@ -347,9 +359,10 @@
     <string name="store_filter_security">Sicurezza</string>
     <string name="store_search_in">Cerca in %1$s</string>
     <string name="store_more_packages">Altri pacchetti Debian</string>
-    <string name="store_catalog_failed">Impossibile caricare il catalogo di Debian: si vedono solo le app proposte dallo store.</string>
+    <string name="store_catalog_failed">Impossibile caricare il catalogo di Debian: si vedono solo le app proposte da DroidNux.</string>
     <string name="store_back">Indietro</string>
     <string name="store_description">Descrizione</string>
+    <string name="store_no_description">Nessuna descrizione disponibile dalla fonte.</string>
     <string name="store_info">Informazioni</string>
     <string name="store_package">Pacchetto</string>
     <string name="store_homepage">Sito web</string>
@@ -386,7 +399,7 @@
     <string name="store_tool_ffmpeg">Converte video e audio.</string>
     <string name="store_tool_yt_dlp">Scarica video dai siti web.</string>
     <string name="wizard_apps_title">App consigliate</string>
-    <string name="wizard_apps_text">Scegli le app da installare insieme al desktop. Potrai aggiungerne o toglierne altre dallo Store.</string>
+    <string name="wizard_apps_text">Scegli le app da installare insieme al desktop. Potrai aggiungerne o toglierne altre dalla scheda App.</string>
     <string name="wizard_apps_popular">Più usate</string>
     <string name="wizard_apps_more">Altre proposte</string>
     <string name="wizard_apps_selected">Selezionate</string>
@@ -394,7 +407,7 @@
     <string name="install_apps">App</string>
     <string name="install_apps_text">%1$d app scelte</string>
     <string name="install_apps_now">%1$s · %2$d di %3$d</string>
-    <string name="install_apps_failed">Non installate: %1$s. Riprova dallo Store.</string>
+    <string name="install_apps_failed">Non installate: %1$s. Riprova dalla scheda App.</string>
     <string name="tab_home">Home</string>
     <string name="tab_touchpad">Touchpad</string>
     <string name="touchpad_no_monitor_title">Nessun display esterno</string>

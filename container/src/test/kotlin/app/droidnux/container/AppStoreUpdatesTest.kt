@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class AppStoreUpdatesTest {
 
@@ -66,6 +67,62 @@ class AppStoreUpdatesTest {
             "https://github.com/storytold/photocraft/releases/download/v0.23.1/photocraft-0.23.1-linux-aarch64.deb",
             AppStore.releaseAssetUrl("storytold/photocraft", "photocraft", "v0.23.1"),
         )
+    }
+
+    @Test
+    fun readsTheLongDescriptionFromAptCache() {
+        val output = """
+            Package: gimp
+            Version: 3.0
+            Description: GNU Image Manipulation Program
+             GIMP is a cross-platform image editor.
+             .
+             Features:
+             - layers
+            Homepage: https://www.gimp.org/
+        """.trimIndent()
+        assertEquals(
+            "GNU Image Manipulation Program\nGIMP is a cross-platform image editor.\n\nFeatures:\n- layers",
+            AppStore.parseDescription(output),
+        )
+    }
+
+    @Test
+    fun readsInstalledAndCandidateVersions() {
+        val output = """
+            gimp:
+              Installed: 3.0.0-1
+              Candidate: 3.0.2-1
+              Version table:
+                 3.0.2-1 500
+        """.trimIndent()
+        assertEquals("3.0.0-1" to "3.0.2-1", AppStore.parseVersions(output))
+    }
+
+    @Test
+    fun readsFlatpakVersions() {
+        assertEquals("0.23.1" to "0.23.2", AppStore.parseFlatpakVersions("0.23.1\n0.23.2\n"))
+        assertEquals(null to null, AppStore.parseFlatpakVersions(""))
+    }
+
+    @Test
+    fun formatsReleaseNotes() {
+        val raw = "## What's Changed&#10;* A [fix](https://x) by **me**&#10;&#10;&#10;**Full Changelog**: https://x"
+        assertEquals("What's Changed\n• A fix by me\n\nFull Changelog: https://x", AppStore.formatReleaseNotes(raw))
+    }
+
+    @Test
+    fun hashesReleasePackages() {
+        val file = File.createTempFile("droidnux", ".deb")
+        try {
+            file.writeText("abc")
+            assertEquals(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                AppStore.sha256(file),
+            )
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

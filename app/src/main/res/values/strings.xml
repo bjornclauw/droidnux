@@ -241,7 +241,7 @@
     <string name="check_microphone">Microphone</string>
     <string name="check_microphone_text">For Linux apps that record audio</string>
     <string name="home_last_session">The desktop as you left it</string>
-    <string name="tab_store">Store</string>
+    <string name="tab_store">Apps</string>
     <string name="home_edit">Edit</string>
     <string name="home_done">Done</string>
     <string name="home_edit_hint">Drag to reorder</string>
@@ -255,6 +255,8 @@
     <string name="store_all">All</string>
     <string name="store_installed">Installed</string>
     <string name="store_featured">Featured</string>
+    <string name="store_updates">Updates</string>
+    <string name="store_no_updates">No updates right now.</string>
     <string name="store_development">Development</string>
     <string name="store_office">Office</string>
     <string name="store_graphics">Graphics</string>
@@ -263,10 +265,20 @@
     <string name="store_vendor_debian">Debian</string>
     <string name="store_source_flathub" translatable="false">Flathub</string>
     <string name="store_source_artcraft" translatable="false">ArtCraft</string>
-    <string name="store_artcraft" translatable="false">ArtCraft</string>
+    <string name="store_source_github" translatable="false">GitHub</string>
+    <string name="store_source_microsoft" translatable="false">Microsoft</string>
+    <string name="store_source">Source</string>
     <string name="store_update">Update</string>
     <string name="store_updating">Updating…</string>
+    <string name="store_update_details">Update details</string>
+    <string name="store_installed_version">Installed version</string>
+    <string name="store_available_version">Available version</string>
+    <string name="store_whats_new">What’s new</string>
+    <string name="store_update_loading">Loading update details…</string>
+    <string name="store_no_update_details">No details available.</string>
     <string name="store_downloading">Downloading…</string>
+    <string name="store_downloading_percent">Downloading… %1$d%%</string>
+    <string name="store_checksum_failed">The downloaded package does not match its checksum.</string>
     <string name="store_release_read_failed">Could not read the latest release</string>
     <string name="store_vendor_microsoft">Microsoft · official repository</string>
     <string name="store_open">Open</string>
@@ -280,7 +292,7 @@
     <string name="store_searching">Searching…</string>
     <string name="store_results">Results</string>
     <string name="store_no_results">Nothing found for “%1$s”.</string>
-    <string name="store_installed_empty">No apps installed from the store yet.</string>
+    <string name="store_installed_empty">No apps installed yet.</string>
     <string name="store_code">Code editor with extensions, terminal and Git.</string>
     <string name="store_kate">KDE’s text editor for code.</string>
     <string name="store_kdevelop">KDE’s development environment.</string>
@@ -351,9 +363,10 @@
     <string name="store_filter_security">Security</string>
     <string name="store_search_in">Search %1$s</string>
     <string name="store_more_packages">Other Debian packages</string>
-    <string name="store_catalog_failed">Debian’s catalog could not be loaded: only the store’s own apps are shown.</string>
+    <string name="store_catalog_failed">The Debian catalog could not be loaded: only the apps listed by DroidNux are shown.</string>
     <string name="store_back">Back</string>
     <string name="store_description">Description</string>
+    <string name="store_no_description">No description is available from the source.</string>
     <string name="store_info">Information</string>
     <string name="store_package">Package</string>
     <string name="store_homepage">Website</string>
@@ -390,7 +403,7 @@
     <string name="store_tool_ffmpeg">Converts video and audio.</string>
     <string name="store_tool_yt_dlp">Downloads videos from websites.</string>
     <string name="wizard_apps_title">Recommended apps</string>
-    <string name="wizard_apps_text">Choose the apps to install with the desktop. You can add or remove others from the Store.</string>
+    <string name="wizard_apps_text">Choose the apps to install with the desktop. You can add or remove others from Apps.</string>
     <string name="wizard_apps_popular">Most used</string>
     <string name="wizard_apps_more">Other suggestions</string>
     <string name="wizard_apps_selected">Selected</string>
@@ -398,7 +411,7 @@
     <string name="install_apps">Apps</string>
     <string name="install_apps_text">%1$d chosen apps</string>
     <string name="install_apps_now">%1$s · %2$d of %3$d</string>
-    <string name="install_apps_failed">Not installed: %1$s. Try again from the Store.</string>
+    <string name="install_apps_failed">Not installed: %1$s. Try again from Apps.</string>
     <string name="tab_home">Home</string>
     <string name="tab_touchpad">Touchpad</string>
     <string name="touchpad_no_monitor_title">No external display</string>

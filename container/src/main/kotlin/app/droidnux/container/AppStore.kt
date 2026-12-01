@@ -218,9 +218,83 @@ object AppStore {
         echo $UPDATE_CHECK_DONE
     """.trimIndent()
 
+    /** The apt long description of [pkg], for apps whose catalog entry has none. */
+    fun descriptionScript(pkg: String): String {
+        require(isPackageName(pkg)) { "not a package name" }
+        return "apt-cache show $pkg 2>/dev/null"
+    }
+
+    /** The first `Description:` field in apt-cache's [output], including its long lines. */
+    fun parseDescription(output: String): String {
+        val lines = output.lineSequence().toList()
+        val start = lines.indexOfFirst { it.startsWith("Description:") }
+        if (start < 0) return ""
+        val text = mutableListOf(lines[start].substringAfter("Description:").trim())
+        for (i in start + 1 until lines.size) {
+            val line = lines[i]
+            if (line.isBlank() || !line.startsWith(" ")) break
+            text += line.trim().let { if (it == ".") "" else it }
+        }
+        return text.joinToString("\n").trim()
+    }
+
+    /** The installed and candidate versions apt has for [pkg]. */
+    fun versionsScript(pkg: String): String {
+        require(isPackageName(pkg)) { "not a package name" }
+        return "apt-cache policy $pkg 2>/dev/null"
+    }
+
+    fun parseVersions(output: String): Pair<String?, String?> {
+        var installed: String? = null
+        var candidate: String? = null
+        for (line in output.lineSequence()) {
+            val text = line.trim()
+            when {
+                text.startsWith("Installed:") -> installed = text.substringAfter("Installed:").trim().takeIf { it != "(none)" }
+                text.startsWith("Candidate:") -> candidate = text.substringAfter("Candidate:").trim().takeIf { it != "(none)" }
+            }
+        }
+        return installed to candidate
+    }
+
+    /** The installed and remote versions of a Flatpak app, as two lines. */
+    fun flatpakVersionsScript(id: String): String {
+        require(isFlatpakId(id)) { "not a Flatpak app id" }
+        return """
+            flatpak info --system $id 2>/dev/null | sed -n 's/^ *Version: *//p' | head -1
+            flatpak remote-info --system ${flatpakRemote(id)} $id 2>/dev/null | sed -n 's/^ *Version: *//p' | head -1
+        """.trimIndent()
+    }
+
+    fun parseFlatpakVersions(output: String): Pair<String?, String?> {
+        val lines = output.lineSequence().toList()
+        return lines.getOrNull(0)?.takeIf { it.isNotBlank() } to lines.getOrNull(1)?.takeIf { it.isNotBlank() }
+    }
+
+    /** GitHub release notes as plain lines: decoded entities, no Markdown headings, links or bold. */
+    fun formatReleaseNotes(text: String): String = decodeEntities(text)
+        .replace(Regex("(?m)^#{1,6}\\s*"), "")
+        .replace(Regex("(?m)^\\s*[*+-]\\s+"), "• ")
+        .replace(Regex("\\[([^]]+)]\\(([^)]+)\\)")) { it.groupValues[1] }
+        .replace("**", "")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+
+    private fun decodeEntities(text: String) = text
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace(Regex("&#(\\d+);")) { match ->
+            match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: match.value
+        }
+        .replace(Regex("&#[xX]([0-9a-fA-F]+);")) { match ->
+            match.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: match.value
+        }
+
     /** The Flatpak app ids and Debian package names of [output]; [valid] is false when the check did not finish. */
-    data class StoreUpdates(val flatpak: Set<String>, val apt: Set<String>, val valid: Boolean) {
-        /** This, without what updating [packages] fixed. */
+    data class StoreUpdates(val flatpak: Set<String>, val apt: Set<String>, val valid: Boolean) {        /** This, without what updating [packages] fixed. */
         fun without(packages: List<String>) = copy(
             flatpak = flatpak - packages.filter { it.startsWith(FLATPAK) }.map { it.removePrefix(FLATPAK) }.toSet(),
             apt = apt - packages.filterNot { it.startsWith(FLATPAK) }.map { it.substringBefore(':') }.toSet(),
@@ -236,8 +310,8 @@ object AppStore {
         appendLine(UPDATE_CHECK_DONE)
     }
 
-    /** An ArtCraft GitHub release: [tag] ("v0.23.1"), [version] ("0.23.1") and its arm64 .deb [url]. */
-    data class Release(val tag: String, val version: String, val url: String)
+    /** An ArtCraft/GitHub release: [tag] ("v0.23.1"), [version] ("0.23.1"), its arm64 .deb [url] and release notes. */
+    data class Release(val tag: String, val version: String, val url: String, val notes: String = "")
 
     /**
      * The latest GitHub release of [repo] with the arm64 .deb of [slug]; null when GitHub cannot
@@ -245,12 +319,15 @@ object AppStore {
      */
     fun latestRelease(repo: String, slug: String): Release? = try {
         val text = open("https://api.github.com/repos/$repo/releases/latest").use { it.bufferedReader().readText() }
-        val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+        val json = org.json.JSONObject(text)
+        val tag = json.optString("tag_name").takeIf { it.isNotEmpty() }
         if (tag == null) null else {
             val version = tag.removePrefix("v")
-            Release(tag, version, releaseAssetUrl(repo, slug, tag, version))
+            Release(tag, version, releaseAssetUrl(repo, slug, tag, version), json.optString("body"))
         }
     } catch (_: IOException) {
+        null
+    } catch (_: org.json.JSONException) {
         null
     }
 
@@ -395,20 +472,71 @@ object AppStore {
         File(dir, ICONS_DONE).createNewFile()
     }
 
-    internal fun open(url: String): InputStream {
+    internal fun open(url: String): InputStream = connection(url).inputStream
+
+    private fun connection(url: String): HttpURLConnection {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         // GitHub's API refuses requests without one; the others do not mind.
         connection.setRequestProperty("User-Agent", "DroidNux")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${connection.responseCode}: $url")
-        return connection.inputStream
+        return connection
     }
 
-    /** Downloads [url] into [file] (blocking); throws if it fails. */
-    fun download(url: String, file: File) {
+    /** Downloads [url] into [file] (blocking), reporting bytes read and the total when known. */
+    fun download(url: String, file: File, onProgress: (Long, Long) -> Unit = { _, _ -> }) {
         file.parentFile?.mkdirs()
-        open(url).use { save(it, file) }
+        val temp = File(file.parentFile, "${file.name}.part")
+        val connection = connection(url)
+        try {
+            val total = connection.contentLengthLong
+            connection.inputStream.use { input ->
+                temp.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        done += read
+                        onProgress(done, total)
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+        if (!temp.renameTo(file)) throw IOException("cannot write ${file.name}")
+    }
+
+    /** The SHA-256 of [file], lowercase hexadecimal. */
+    fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * True when [file] matches the release's `SHA256SUMS.txt`, or when that file is absent or does
+     * not list the asset (some releases do not publish it). False only on a real mismatch.
+     */
+    fun verifyRelease(file: File, release: Release): Boolean {
+        val asset = release.url.substringAfterLast('/')
+        val sumsUrl = release.url.substringBeforeLast('/') + "/SHA256SUMS.txt"
+        val sums = runCatching { open(sumsUrl).use { it.bufferedReader().readText() } }.getOrNull() ?: return true
+        val expected = sums.lineSequence().mapNotNull { line ->
+            val parts = line.trim().split(Regex("\\s+"))
+            if (parts.size == 2 && parts[1].removePrefix("*") == asset) parts[0] else null
+        }.firstOrNull() ?: return true
+        return expected.equals(sha256(file), ignoreCase = true)
     }
 
     // Through a temporary file: a half-written icon is never read.

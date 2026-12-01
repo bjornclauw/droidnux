@@ -16,8 +16,9 @@ video decoding. Made for tablets first, then phones, with touch, keyboard and tr
 
 - **Set up from the app:** a first-run wizard installs Debian 13 with Plasma 6.3 on Wayland, KDE's apps and the GPU
   drivers. No terminal needed.
-- **Home, Store and Settings:** favorite apps, Debian's catalog of desktop apps, VS Code and command-line tools,
-  Flatpak apps from Flathub. Linux apps can also go on Android's launcher.
+- **Home, Apps and Settings:** favorite apps, Debian's catalog of desktop apps, VS Code and command-line tools,
+  Flatpak apps from Flathub, and ArtCraft and SolidCraft from their GitHub releases. Sources and update paths are
+  documented in [Store sources](docs/store-sources.md). Linux apps can also go on Android's launcher.
 - **GPU:** Vulkan (Turnip) and OpenGL (Zink) on Adreno, presented without copies at up to 120 fps. Firefox uses
   WebRender on the GPU; mpv and ffmpeg decode video in hardware (VA-API on MediaCodec). Flatpak apps get the GPU too.
 - **Quick menu** (Back or Ctrl+Alt+Space): keyboard, trackpad, screenshot, statistics, brightness, volume, display,
@@ -34,7 +35,7 @@ video decoding. Made for tablets first, then phones, with touch, keyboard and tr
   <img src=".github/screenshots/keyboard.png" alt="The PC keyboard over the desktop" width="49%">
 </p>
 <p align="center">
-  <img src=".github/screenshots/store.png" alt="Store: featured apps and categories" width="49%">
+  <img src=".github/screenshots/store.png" alt="Apps: featured apps and categories" width="49%">
   <img src=".github/screenshots/settings.png" alt="Settings: statistics with a preview" width="49%">
 </p>
 <p align="center">

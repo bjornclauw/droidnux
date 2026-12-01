@@ -91,6 +91,9 @@ sealed interface StoreJob {
     data class Failed(val message: String) : StoreJob
 }
 
+/** Installed and available versions, and release notes when the source has them. */
+data class UpdateDetails(val installed: String? = null, val available: String? = null, val notes: String? = null)
+
 /**
  * The store's search for [query]: the store's apps and Debian's catalog ([results], at once), then
  * the other Debian packages apt finds ([more], null while apt searches).
@@ -137,6 +140,10 @@ data class AppState(
     val storeJobs: Map<String, StoreJob> = emptyMap(),
     /** Store items with an available update, by item key. */
     val storeUpdates: Set<String> = emptySet(),
+    /** Long descriptions fetched from apt for items the catalogs had none for, by item key. */
+    val storeDescriptions: Map<String, String> = emptyMap(),
+    /** Installed/available versions and notes for items with an update, by item key. */
+    val updateDetails: Map<String, UpdateDetails> = emptyMap(),
     val storeSearch: StoreSearch? = null,
     /** The store's icons are downloaded: tiles look for theirs again. */
     val storeIcons: Boolean = false,
@@ -182,6 +189,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val storeIconsDir = File(application.cacheDir, "store-icons-2")
     private var storeIconsJob: Job? = null
     private var catalogJob: Job? = null
+    private val descriptionJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val updateDetailJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val storeShotsDir = File(application.cacheDir, "store-shots")
 
     // Icons and screenshots the store has decoded, within a memory budget: it can list thousands.
@@ -386,7 +395,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) { writeLines(storeFile, list) }
             }
             if (update) {
-                _state.update { it.copy(storeUpdates = it.storeUpdates - key) }
+                _state.update { it.copy(storeUpdates = it.storeUpdates - key, updateDetails = it.updateDetails - key) }
                 persistUpdatesWithout(packages)
             }
             appsJob?.join()
@@ -427,7 +436,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (!isActive) throw CancellationException("cancelled")
                         val file = File(rootfs, "tmp/droidnux-store-${item.key}.deb")
                         try {
-                            AppStore.download(latest.url, file)
+                            var lastPercent = -1
+                            AppStore.download(latest.url, file) { done, total ->
+                                val part = if (total > 0) done.toFloat() / total else 0f
+                                val percent = (part * 100).toInt()
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    set(StoreJob.Running(removing = false, updating = update, downloading = true, part = part))
+                                }
+                            }
+                            if (!AppStore.verifyRelease(file, latest)) {
+                                throw IllegalStateException(getApplication<Application>().getString(R.string.store_checksum_failed))
+                            }
                             if (!isActive) throw CancellationException("cancelled")
                             set(StoreJob.Running(removing = false, updating = update))
                             runShell(item.key, AppStore.localDebInstallScript("/tmp/${file.name}")) { done, total, part ->
@@ -451,7 +471,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             set(null)
             if (update) {
-                _state.update { it.copy(storeUpdates = it.storeUpdates - item.key) }
+                _state.update { it.copy(storeUpdates = it.storeUpdates - item.key, updateDetails = it.updateDetails - item.key) }
                 persistUpdatesWithout(item.packages)
             }
             appsJob?.join()
@@ -538,7 +558,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val app = getApplication<Application>()
         searchJob = viewModelScope.launch {
-            val results = withContext(Dispatchers.Default) { StoreItem.search(_state.value.storeItems, query) { app.getString(it) } }
+            val packages = _state.value.packages
+            val items = _state.value.storeItems
+            val results = withContext(Dispatchers.Default) {
+                StoreItem.search(
+                    items,
+                    query,
+                    installed = { item -> listOfNotNull(item, item.alternative).any { it.packages.first() in packages } },
+                ) { app.getString(it) }
+            }
             _state.update { it.copy(storeSearch = StoreSearch(query, results)) }
             val command = AppStore.searchCommand(query)
             if (command == null) {
@@ -572,14 +600,77 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The long apt description of a Debian item the catalogs had none for, once. */
+    fun loadDescription(item: StoreItem) {
+        if (!item.catalog?.description.isNullOrEmpty()) return
+        val pkg = item.packages.first()
+        if (pkg.startsWith(AppStore.FLATPAK) || item.release != null) return
+        if (!AppStore.isPackageName(pkg)) return
+        if (_state.value.storeDescriptions.containsKey(item.key) || !descriptionJobs.add(item.key)) return
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    AppStore.parseDescription(container.shell(_state.value.distro, AppStore.descriptionScript(pkg)).output)
+                }.getOrNull()
+            }
+            _state.update { it.copy(storeDescriptions = it.storeDescriptions + (item.key to text.orEmpty())) }
+            descriptionJobs -= item.key
+        }
+    }
+
+    /** Installed/available versions and, for GitHub releases, the release notes of an update. */
+    fun loadUpdateDetails(item: StoreItem) {
+        if (item.key !in _state.value.storeUpdates) return
+        val pkg = item.packages.first()
+        val flatpak = pkg.startsWith(AppStore.FLATPAK)
+        if (flatpak) {
+            if (!AppStore.isFlatpakId(pkg.removePrefix(AppStore.FLATPAK))) return
+        } else if (!AppStore.isPackageName(pkg)) {
+            return
+        }
+        if (_state.value.updateDetails.containsKey(item.key) || !updateDetailJobs.add(item.key)) return
+        viewModelScope.launch {
+            val details = withContext(Dispatchers.IO) {
+                val source = item.release
+                when {
+                    source != null -> {
+                        val release = runCatching { AppStore.latestRelease(source.repo, source.slug) }.getOrNull()
+                        UpdateDetails(
+                            installed = AppStore.installedVersion(rootfs, pkg),
+                            available = release?.version,
+                            notes = release?.notes?.takeIf { it.isNotBlank() }
+                                ?.let(AppStore::formatReleaseNotes)?.takeIf { it.isNotBlank() },
+                        )
+                    }
+                    flatpak -> {
+                        val id = pkg.removePrefix(AppStore.FLATPAK)
+                        val versions = runCatching {
+                            AppStore.parseFlatpakVersions(
+                                container.shell(_state.value.distro, AppStore.flatpakVersionsScript(id)).output,
+                            )
+                        }.getOrNull()
+                        UpdateDetails(versions?.first, versions?.second)
+                    }
+                    else -> {
+                        val versions = runCatching {
+                            AppStore.parseVersions(container.shell(_state.value.distro, AppStore.versionsScript(pkg)).output)
+                        }.getOrNull()
+                        UpdateDetails(versions?.first, versions?.second)
+                    }
+                }
+            }
+            _state.update { it.copy(updateDetails = it.updateDetails + (item.key to details)) }
+            updateDetailJobs -= item.key
+        }
+    }
+
     /**
      * A screenshot of the store (blocking): from the memory cache, the disk cache, or downloaded,
      * scaled down to about [width] pixels. Null when it cannot be had.
      */
     suspend fun storeShot(url: String, width: Int): Bitmap? {
         storeBitmaps.get(url)?.let { return it }
-        val file = File(storeShotsDir, java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
-            .joinToString("") { "%02x".format(it) })
+        val file = File(storeShotsDir, sha1(url))
         if (!file.isFile) {
             shotDownloads.withPermit {
                 if (!file.isFile) runCatching { AppStore.download(url, file) }
@@ -640,16 +731,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The store's icon called [name] (off the main thread), null until downloaded; a Flathub app's ("flatpak:<id>") or ArtCraft's ("artcraft:<slug>") on demand. */
+    /** The store's icon called [name] (off the main thread), null until downloaded; a Flathub app's ("flatpak:<id>"), an ArtCraft app's ("artcraft:<slug>") or a URL's ("url:<address>") on demand. */
     fun storeIcon(name: String): Bitmap? {
         storeBitmaps.get("store:$name")?.let { return it }
         val artcraft = name.removePrefix("artcraft:").takeIf { it != name }
         val id = name.removePrefix(AppStore.FLATPAK).takeIf { it != name && AppStore.isFlatpakId(it) }
+        val url = name.removePrefix("url:").takeIf { it != name }
         val file = File(
             storeIconsDir,
             when {
                 artcraft != null -> "artcraft-$artcraft.webp"
                 id != null -> "flatpak-$id.png"
+                url != null -> "url-${sha1(url)}.img"
                 else -> "$name.png"
             },
         )
@@ -657,8 +750,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { AppStore.download("https://getartcraft.com/images/apps/$artcraft/icon.webp", file) }
         }
         if (id != null && !file.isFile) runCatching { AppStore.download(FlathubCatalog.iconUrl(id), file) }
+        if (url != null && !file.isFile) runCatching { AppStore.download(url, file) }
         return file.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }?.also { storeBitmaps.put("store:$name", it) }
     }
+
+    private fun sha1(text: String) =
+        java.security.MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** First run: installs whatever is missing, in order, and stops at the first failure. */
     fun runSetup(apps: List<String> = _state.value.setup?.apps.orEmpty()) {

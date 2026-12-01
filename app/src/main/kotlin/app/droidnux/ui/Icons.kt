@@ -70,6 +70,7 @@ object Icons {
     val Info = stroke("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M12 8v5M12 16v.01")
     val About = stroke("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M12 11v5M12 8v.01")
     val Pending =stroke("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0")
+    val Refresh = stroke("M20 12a8 8 0 1 1-2.4-5.7", "M20 4v5h-5")
     val Edit = stroke("M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4")
     val Plus =stroke("M12 5v14M5 12h14")
     val Visibility = stroke("M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0")

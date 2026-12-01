@@ -10,10 +10,10 @@ import app.droidnux.container.AppStore
  * (by their name in .desktop files and AppStream).
  */
 enum class StoreCategory(val label: Int, val icon: ImageVector, val filters: List<String> = emptyList()) {
+    UPDATES(R.string.store_updates, Icons.Refresh),
     DEVELOPMENT(R.string.store_development, Icons.Code, listOf("IDE", "TextEditor", "WebDevelopment", "Database", "RevisionControl")),
     OFFICE(R.string.store_office, Icons.Document, listOf("WordProcessor", "Spreadsheet", "Presentation", "Finance", "Viewer", "Dictionary")),
     GRAPHICS(R.string.store_graphics, Icons.Palette, listOf("RasterGraphics", "VectorGraphics", "Photography", "3DGraphics", "Viewer", "Scanning")),
-    ARTCRAFT(R.string.store_artcraft, Icons.Palette),
     MEDIA(R.string.store_media, Icons.Music, listOf("Audio", "Video", "Player", "AudioVideoEditing", "Music")),
     INTERNET(R.string.store_internet, Icons.Globe, listOf("WebBrowser", "Email", "Chat", "FileTransfer", "RemoteAccess")),
     GAMES(R.string.store_games, Icons.Gamepad, listOf("ActionGame", "ArcadeGame", "BoardGame", "CardGame", "LogicGame", "StrategyGame", "AdventureGame")),
@@ -158,7 +158,10 @@ object StoreCatalog {
 
     fun get(id: String): StoreApp? = BY_ID[id]
 
-    /** The store's banner. */
+    /**
+     * The storefront carousel: a hand-picked list of store ids, in order. It is ours, not a
+     * server feed; an id not in the catalog is skipped.
+     */
     val FEATURED = listOf("code", "libreoffice", "gimp", "krita", "blender", "kdenlive").mapNotNull(::get)
 
     /** The first-run choice: the most used ones (the first three chosen), then other proposals. */
@@ -168,10 +171,10 @@ object StoreCatalog {
 }
 
 /**
- * Where an ArtCraft app's .deb comes from: its GitHub [repo] ("storytold/photocraft") and the
- * release asset's [slug] ("photocraft").
+ * Where an app's .deb comes from: its GitHub [repo] ("storytold/photocraft") and the release
+ * asset's [slug] ("photocraft"). [source] is the label the store shows ("ArtCraft", "GitHub").
  */
-data class ReleaseSource(val repo: String, val slug: String)
+data class ReleaseSource(val repo: String, val slug: String, val source: Int)
 
 /**
  * What the store shows: one of its own apps ([app]), with Debian's catalog entry for it when
@@ -190,9 +193,9 @@ data class StoreItem(
     val app: StoreApp? = null,
     val catalog: AppCatalog.App? = null,
     val alternative: StoreItem? = null,
-    /** A remote icon (AppViewModel.storeIcon): "artcraft:<slug>" for the ArtCraft suite. */
+    /** A remote icon (AppViewModel.storeIcon): "artcraft:<slug>", "url:<address>", or a local name. */
     val iconName: String? = null,
-    /** An ArtCraft app installed from its GitHub release .deb (its [packages] is the package name). */
+    /** An app installed from its GitHub release .deb (its [packages] is the package name). */
     val release: ReleaseSource? = null,
 ) {
     val flathub: Boolean get() = packages.first().startsWith(AppStore.FLATPAK)
@@ -200,16 +203,13 @@ data class StoreItem(
     /** The Flatpak remote ("flathub" or "artcraft-oci"), null for a Debian package. */
     val flatpakSource: String? get() = if (flathub) AppStore.flatpakRemote(packages.first().removePrefix(AppStore.FLATPAK)) else null
 
-    /** ArtCraft's own apps, installed from their release .deb rather than Flathub. */
-    val artcraft: Boolean get() = release != null
-
     /** The store icon's name (see AppStore.downloadIcons); a Flathub app's is its AppStream id, the [key]. */
     val icon: String get() = iconName ?: app?.icon ?: if (flathub) key else packages.first()
 
     companion object {
         fun curated(catalog: Map<String, AppCatalog.App>): List<StoreItem> = StoreCatalog.APPS.map { app ->
             StoreItem(app.id, app.name, null, app.packages, app.category, app, catalog[app.icon] ?: catalog[app.packages.first()])
-        } + ArtCraftCatalog.items()
+        } + ReleaseCatalog.items()
 
         /**
          * The store's apps, then the rest of Debian's catalog, then Flathub's apps Debian lacks: those
@@ -236,26 +236,99 @@ data class StoreItem(
         }
 
         /**
-         * The [items] that have every word of [query] in their name, summary, keywords or package:
-         * name matches first. [string] reads the store's own summaries.
+         * The [items] matching every word of [query], best first: exact and prefix name matches,
+         * then keywords and packages, then summary and description. [string] reads the store's
+         * own summaries. Case and accents do not matter.
          */
-        fun search(items: List<StoreItem>, query: String, string: (Int) -> String): List<StoreItem> {
-            val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        fun search(
+            items: List<StoreItem>,
+            query: String,
+            installed: (StoreItem) -> Boolean = { false },
+            string: (Int) -> String,
+        ): List<StoreItem> {
+            val words = fold(query).split(' ').filter { it.isNotBlank() }
             if (words.isEmpty()) return emptyList()
+            val phrase = words.joinToString(" ")
             return items.mapNotNull { item ->
-                val name = item.name.lowercase()
-                val text = listOf(
-                    name, (item.summary ?: item.app?.let { string(it.summary) }).orEmpty().lowercase(),
-                    item.catalog?.keywords.orEmpty(), item.packages.joinToString(" "),
-                ).joinToString(" ")
-                if (words.any { it !in text }) return@mapNotNull null
-                val rank = when {
-                    name.startsWith(words.first()) -> 0
-                    words.all { it in name } -> 1
-                    else -> 2
+                val name = fold(item.name)
+                val nameWords = name.split(' ')
+                val summary = fold(item.summary ?: item.app?.let { string(it.summary) }.orEmpty())
+                val keywords = fold(item.catalog?.keywords.orEmpty())
+                val packages = fold(item.packages.joinToString(" "))
+                val description = fold(item.catalog?.description.orEmpty())
+                val developer = fold(item.catalog?.developer.orEmpty())
+                val categories = fold(item.catalog?.categories.orEmpty().joinToString(" "))
+                val text = listOf(name, summary, keywords, packages, description, developer, categories).joinToString(" ")
+                val textWords = text.split(NON_WORD)
+                var fuzzy = 0
+                for (word in words) {
+                    if (word in text) continue
+                    if (word.length < 4 || textWords.none { other -> other.length >= 4 && withinOneEdit(word, other) }) {
+                        return@mapNotNull null
+                    }
+                    fuzzy++
                 }
-                rank to item
-            }.sortedBy { it.first }.map { it.second }.take(MAX_RESULTS)
+                var score = 0
+                for (word in words) {
+                    score += when {
+                        word in nameWords -> 0
+                        nameWords.any { it.startsWith(word) } -> 1
+                        word in name -> 2
+                        word in keywords -> 2
+                        word in packages -> 2
+                        word in summary -> 1
+                        word in description -> 10
+                        word in developer || word in categories -> 11
+                        else -> 12
+                    }
+                }
+                // A typo still matches, but after everything spelled correctly.
+                score += fuzzy * 2
+                // A word in the name is worth more than one only in the long description.
+                if (words.any { word -> nameWords.any { it.startsWith(word) } }) score -= 2
+                // An app the user already has should come first for an ambiguous search.
+                if (installed(item)) score -= 3
+                when {
+                    name == phrase -> score -= 20
+                    name.startsWith(phrase) -> score -= 10
+                    words.all { word -> nameWords.any { it.startsWith(word) } } -> score -= 5
+                }
+                score to item
+            }.sortedWith(compareBy({ it.first }, { it.second.name.lowercase() })).map { it.second }.take(MAX_RESULTS)
+        }
+
+        /** Case and accents do not matter when searching. */
+        private fun fold(text: String) =
+            java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(MARKS, "")
+
+        private val MARKS = Regex("\\p{Mn}+")
+
+        /** Non-alphanumerics split the folded search text into words. */
+        private val NON_WORD = Regex("[^a-z0-9]+")
+
+        /** True when [a] and [b] differ by at most one insertion, deletion or replacement. */
+        private fun withinOneEdit(a: String, b: String): Boolean {
+            if (Math.abs(a.length - b.length) > 1) return false
+            var i = 0
+            var j = 0
+            var edits = 0
+            while (i < a.length && j < b.length) {
+                if (a[i] == b[j]) {
+                    i++
+                    j++
+                } else {
+                    if (++edits > 1) return false
+                    when {
+                        a.length > b.length -> i++
+                        a.length < b.length -> j++
+                        else -> {
+                            i++
+                            j++
+                        }
+                    }
+                }
+            }
+            return edits + (a.length - i) + (b.length - j) <= 1
         }
 
         private const val MAX_RESULTS = 200
