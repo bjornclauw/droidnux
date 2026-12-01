@@ -160,7 +160,9 @@ def build(root, options):
                 source = os.readlink("/proc/self/fd/" + args[0])
                 os.close(int(args[0]))
             if not os.path.exists(source):
-                if name.endswith("-try"):
+                # Android has no udmabuf device; Flatpak's DRM bind of it must not abort the
+                # sandbox. The path may be present but unreadable, so it is skipped by name too.
+                if name.endswith("-try") or source == "/dev/udmabuf":
                     continue
                 fail("cannot find %s" % source)
             mount_point(target, os.path.isdir(source))
