@@ -170,7 +170,10 @@ fun StoreTab(state: AppState, viewModel: AppViewModel, padding: PaddingValues) {
                         empty = if (page.category == StoreCategory.UPDATES) R.string.store_no_updates else R.string.store_installed_empty,
                     )
                 }
-                StorePage.Installed -> ListPage(stringResource(R.string.store_installed), installedItems(state), emptyList(), state, viewModel, padding, nav)
+                StorePage.Installed -> ListPage(
+                    stringResource(R.string.store_installed), installedItems(state), emptyList(), state, viewModel, padding, nav,
+                    showInstalledButton = false,
+                )
                 is StorePage.App -> {
                     val item = findItem(state, page.key)
                     if (item != null) AppPage(item, state, viewModel, padding, nav) else LaunchedEffect(Unit) { nav.back() }
@@ -216,9 +219,12 @@ private fun installedItems(state: AppState): List<StoreItem> {
     return items + state.storePackages.filter { it in state.packages && it !in shown }.map { packageItem(app.droidnux.container.AppStore.Found(it, "")) }
 }
 
-/** The store's items with an available update: their own, or their installed alternative's. */
+/** The store's items whose currently installed source has an available update. */
 private fun updatedItems(state: AppState): List<StoreItem> =
-    state.storeItems.filter { item -> listOfNotNull(item, item.alternative).any { it.key in state.storeUpdates } }
+    state.storeItems.filter { item ->
+        val installed = listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages }
+        installed != null && installed.key in state.storeUpdates
+    }
 
 // -- Home --------------------------------------------------------------------------------------
 
@@ -232,10 +238,19 @@ private fun StoreHome(state: AppState, viewModel: AppViewModel, padding: Padding
     BackHandler(enabled = query.isNotEmpty()) { setQuery("") }
     val search = state.storeSearch?.takeIf { query.isNotBlank() }
     val compact = isCompact()
+    val installedCount = remember(state.storeItems, state.packages, state.storePackages) { installedItems(state).size }
+    val updated = remember(state.storeItems, state.storeUpdates, state.packages) { updatedItems(state) }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.padding(top = padding.calculateTopPadding()).horizontal(padding)) {
-            SearchField(query, stringResource(R.string.store_search), setQuery)
+        Row(
+            Modifier.fillMaxWidth().padding(top = padding.calculateTopPadding()).horizontal(padding).padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                SearchField(query, stringResource(R.string.store_search), setQuery)
+            }
+            InstalledButton(installedCount, updated.size, onClick = { nav.open(StorePage.Installed) })
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = when {
@@ -248,8 +263,6 @@ private fun StoreHome(state: AppState, viewModel: AppViewModel, padding: Padding
                 return@BoxWithConstraints
             }
             val counts = remember(state.storeItems) { state.storeItems.groupingBy { it.category }.eachCount() }
-            val installed = installedItems(state).size
-            val updated = remember(state.storeItems, state.storeUpdates) { updatedItems(state) }
             val categories = if (updated.isEmpty()) StoreCategory.entries.filter { it != StoreCategory.UPDATES } else StoreCategory.entries
             val featured = remember(state.storeItems) { StoreCatalog.FEATURED.mapNotNull { app -> state.storeItems.firstOrNull { it.key == app.id } } }
             LazyVerticalGrid(
@@ -276,11 +289,6 @@ private fun StoreHome(state: AppState, viewModel: AppViewModel, padding: Padding
                         else pluralStringResource(R.plurals.store_app_count, count, count),
                         compact,
                     ) { nav.open(StorePage.Category(category)) }
-                }
-                item(key = "installed") {
-                    CategoryTile(stringResource(R.string.store_installed), Icons.Check, pluralStringResource(R.plurals.store_app_count, installed, installed), compact) {
-                        nav.open(StorePage.Installed)
-                    }
                 }
             }
         }
@@ -347,6 +355,7 @@ private enum class SearchSource(val label: Int) {
     ARTCRAFT(R.string.store_source_artcraft),
     GITHUB(R.string.store_source_github),
     MICROSOFT(R.string.store_source_microsoft),
+    VENDOR(R.string.store_source_vendor),
 }
 
 /** The variant a row would show: the installed one, or the item itself. */
@@ -354,12 +363,19 @@ private fun shownItem(item: StoreItem, state: AppState): StoreItem =
     listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
 
 /** The search source an item belongs to. */
-private fun searchSource(item: StoreItem): SearchSource = when (sourceLabel(item)) {
-    R.string.store_vendor_debian -> SearchSource.DEBIAN
-    R.string.store_source_flathub -> SearchSource.FLATHUB
-    R.string.store_source_artcraft -> SearchSource.ARTCRAFT
-    R.string.store_source_github -> SearchSource.GITHUB
-    R.string.store_source_microsoft -> SearchSource.MICROSOFT
+private fun searchSource(item: StoreItem): SearchSource = when {
+    item.release != null -> when (item.release.source) {
+        R.string.store_source_artcraft -> SearchSource.ARTCRAFT
+        R.string.store_source_github -> SearchSource.GITHUB
+        R.string.store_source_microsoft -> SearchSource.MICROSOFT
+        else -> SearchSource.DEBIAN
+    }
+    item.flatpakSource == AppStore.FLATHUB_REMOTE -> SearchSource.FLATHUB
+    item.flatpakSource == AppStore.ARTCRAFT_REMOTE -> SearchSource.ARTCRAFT
+    item.app?.vendor == R.string.store_vendor_microsoft -> SearchSource.MICROSOFT
+    item.app?.vendor == R.string.store_vendor_github -> SearchSource.GITHUB
+    item.app?.vendor != null || AppStore.isFromVendor(item.packages.first()) -> SearchSource.VENDOR
+    AppStore.isFromGitHub(item.packages.first()) -> SearchSource.GITHUB
     else -> SearchSource.DEBIAN
 }
 
@@ -396,8 +412,17 @@ private fun Banner(items: List<StoreItem>, state: AppState, viewModel: AppViewMo
     if (items.isEmpty()) return
     val pager = rememberPagerState { items.size }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(pager.settledPage, dragged) {
-        if (dragged) return@LaunchedEffect
+    // Keep the card on screen while its install or update runs; once it is installed its action
+    // becomes Open, then the carousel moves on again.
+    val installing = run {
+        val shown = items.getOrNull(pager.settledPage)?.let { item ->
+            listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
+        }
+        val job = shown?.let { state.storeJobs[it.key] }
+        job is StoreJob.Queued || job is StoreJob.Running
+    }
+    LaunchedEffect(pager.settledPage, dragged, installing) {
+        if (dragged || installing) return@LaunchedEffect
         delay(BANNER_TURN_MS)
         pager.animateScrollToPage((pager.settledPage + 1) % items.size, animationSpec = tween(600))
     }
@@ -429,9 +454,11 @@ private fun Banner(items: List<StoreItem>, state: AppState, viewModel: AppViewMo
 
 @Composable
 private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel, compact: Boolean, nav: StoreNav) {
-    val installed = item.packages.first() in state.packages
-    val launcher = launcherOf(item, installed, viewModel)
-    val job = state.storeJobs[item.key]
+    // A Debian card may be showing while its Flathub alternative is the installed one.
+    val shown = listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
+    val installed = shown.packages.first() in state.packages
+    val launcher = launcherOf(shown, installed, viewModel)
+    val job = state.storeJobs[shown.key]
     val shot = item.catalog?.screenshots?.firstOrNull()
     val shape = CardShape
     val short = isShort()
@@ -447,7 +474,7 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
                         Text(summaryOf(item), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     // Only the main action: Remove is on the app's page.
-                    StoreActions(item, job, installed, launcher, state, viewModel, nav, compact = true)
+                    StoreActions(shown, job, installed, launcher, state, viewModel, nav, compact = true)
                 }
                 if (job != null) JobStatus(job)
             }
@@ -479,7 +506,7 @@ private fun BannerCard(item: StoreItem, state: AppState, viewModel: AppViewModel
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (short) 1 else 3, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StoreActions(item, job, installed, launcher, state, viewModel, nav) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { StoreActions(shown, job, installed, launcher, state, viewModel, nav) }
         }
         Shot(shot, item, state, viewModel, Modifier.weight(0.5f).fillMaxHeight().padding(top = 8.dp, end = 8.dp, bottom = 8.dp).clip(RowShape))
     }
@@ -498,6 +525,7 @@ private fun ListPage(
     padding: PaddingValues,
     nav: StoreNav,
     empty: Int = R.string.store_installed_empty,
+    showInstalledButton: Boolean = true,
 ) {
     var query by rememberSaveable(title) { mutableStateOf("") }
     var filter by rememberSaveable(title) { mutableStateOf<String?>(null) }
@@ -514,8 +542,19 @@ private fun ListPage(
         ) { resources.getString(it) }
     }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
+    val installedCount = remember(state.storeItems, state.packages, state.storePackages) { installedItems(state).size }
+    val updateCount = remember(state.storeItems, state.storeUpdates, state.packages) { updatedItems(state).size }
     Column(Modifier.fillMaxSize()) {
-        PageHeader(title, padding, nav) { SearchField(query, stringResource(R.string.store_search_in, title)) { query = it } }
+        PageHeader(title, padding, nav) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) { SearchField(query, stringResource(R.string.store_search_in, title)) { query = it } }
+                if (showInstalledButton) InstalledButton(installedCount, updateCount) { nav.open(StorePage.Installed) }
+            }
+        }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(300.dp),
             contentPadding = padding.below(16.dp),
@@ -559,7 +598,7 @@ private fun PageHeader(title: String, padding: PaddingValues, nav: StoreNav, tra
     }
     val heading = @Composable { Text(title, fontSize = 26.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     Column(
-        Modifier.padding(top = padding.calculateTopPadding()).horizontal(padding),
+        Modifier.padding(top = padding.calculateTopPadding()).horizontal(padding).padding(bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (compact) {
@@ -633,6 +672,9 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
     val details = state.updateDetails[item.key]
     LaunchedEffect(item.key, update) { if (update) viewModel.loadUpdateDetails(item) }
     val launcher = launcherOf(item, installed, viewModel)
+    val version by produceState<String?>(initialValue = state.updateDetails[item.key]?.installed, item.key, item.packages, installed) {
+        value = if (installed) viewModel.storeVersion(item) ?: value else null
+    }
     val compact = isCompact()
     // The actions beside the name need a tablet's width.
     val stacked = LocalConfiguration.current.screenWidthDp < 840
@@ -678,6 +720,12 @@ private fun AppPage(page: StoreItem, state: AppState, viewModel: AppViewModel, p
                         val by = catalog?.developer?.takeIf { it.isNotEmpty() } ?: stringResource(item.app?.vendor ?: R.string.store_vendor_debian)
                         Text(by, fontSize = 15.sp, color = colors.onSurfaceVariant)
                         Text(stringResource(item.category.label), fontSize = 14.sp, color = colors.primary)
+                        if (version != null) {
+                            Text(
+                                "${stringResource(R.string.store_version)} $version",
+                                fontSize = 14.sp, color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                     if (!stacked) actions()
                 }
@@ -783,7 +831,9 @@ private fun sourceLabel(item: StoreItem): Int = when {
     item.flatpakSource == AppStore.FLATHUB_REMOTE -> R.string.store_source_flathub
     item.flatpakSource == AppStore.ARTCRAFT_REMOTE -> R.string.store_source_artcraft
     item.app?.vendor == R.string.store_vendor_microsoft -> R.string.store_source_microsoft
-    item.app?.vendor != null -> item.app?.vendor ?: R.string.store_vendor_debian
+    item.app?.vendor != null -> item.app.vendor
+    AppStore.isFromGitHub(item.packages.first()) -> R.string.store_source_github
+    AppStore.isFromVendor(item.packages.first()) -> R.string.store_source_vendor
     else -> R.string.store_vendor_debian
 }
 
@@ -805,6 +855,43 @@ private fun Shot(url: String?, item: StoreItem, state: AppState, viewModel: AppV
             ) {
                 if (url == null) StoreIcon(item, null, state, viewModel, 96.dp)
             }
+        }
+    }
+}
+
+/** The update accent, as the Home's update note. */
+private val StoreUpdateColor = Color(0xFFF2C46D)
+
+/** The installed apps beside the search bar: their count, and a badge when updates wait. */
+@Composable
+private fun InstalledButton(installed: Int, updates: Int, onClick: () -> Unit) {
+    val compact = isCompact()
+    val tint = if (updates > 0) StoreUpdateColor else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(contentAlignment = Alignment.TopEnd) {
+        FilledTonalButton(
+            onClick = onClick,
+            shape = ControlShape,
+            contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 16.dp),
+            modifier = Modifier.height(48.dp),
+        ) {
+            Icon(Icons.Check, stringResource(R.string.store_installed), tint = tint, modifier = Modifier.size(20.dp))
+            if (!compact) {
+                Text(
+                    stringResource(R.string.store_installed), fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Text(
+                installed.toString(), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+        if (updates > 0) {
+            Box(
+                Modifier.padding(top = 2.dp, end = 2.dp).size(18.dp).clip(CircleShape).background(StoreUpdateColor),
+                contentAlignment = Alignment.Center,
+            ) { Text(updates.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black) }
         }
     }
 }

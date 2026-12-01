@@ -644,6 +644,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The installed version of [item], as its app page shows it; null when it is not installed. */
+    suspend fun storeVersion(item: StoreItem): String? {
+        val pkg = item.packages.first()
+        return withContext(Dispatchers.IO) {
+            when {
+                item.release != null -> AppStore.installedVersion(rootfs, pkg)
+                pkg.startsWith(AppStore.FLATPAK) -> {
+                    val id = pkg.removePrefix(AppStore.FLATPAK)
+                    if (!AppStore.isFlatpakId(id)) null else {
+                        runCatching {
+                            AppStore.parseFlatpakVersions(
+                                container.shell(_state.value.distro, AppStore.flatpakVersionsScript(id)).output,
+                            ).first
+                        }.getOrNull()
+                    }
+                }
+                AppStore.isPackageName(pkg) -> {
+                    runCatching {
+                        AppStore.parseVersions(
+                            container.shell(_state.value.distro, AppStore.versionsScript(pkg)).output,
+                        ).first
+                    }.getOrNull()
+                }
+                else -> null
+            }
+        }
+    }
+
     /** Installed/available versions and, for GitHub releases, the release notes of an update. */
     fun loadUpdateDetails(item: StoreItem) {
         if (item.key !in _state.value.storeUpdates) return
