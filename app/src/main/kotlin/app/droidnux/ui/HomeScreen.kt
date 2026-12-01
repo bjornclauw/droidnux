@@ -1718,18 +1718,22 @@ internal fun SwitchRow(title: Int, checked: Boolean, text: Int? = null, onChange
 /** Two choices side by side, [second] chosen when [value]. */
 @Composable
 internal fun ChoiceRow(title: Int, value: Boolean, first: Int, second: Int, onChange: (Boolean) -> Unit) {
-    InfoRow(stringResource(title)) {
-        SingleChoiceSegmentedButtonRow {
-            listOf(false to first, true to second).forEachIndexed { index, (choice, label) ->
-                SegmentedButton(
-                    selected = value == choice,
-                    onClick = { onChange(choice) },
-                    shape = SegmentedButtonDefaults.itemShape(index, 2, ControlShape),
-                    icon = {},
-                ) { Text(stringResource(label)) }
+    InfoRow(
+        stringResource(title),
+        action = {
+            SingleChoiceSegmentedButtonRow {
+                listOf(false to first, true to second).forEachIndexed { index, (choice, label) ->
+                    SegmentedButton(
+                        selected = value == choice,
+                        onClick = { onChange(choice) },
+                        shape = SegmentedButtonDefaults.itemShape(index, 2, ControlShape),
+                        icon = {},
+                    ) { Text(stringResource(label)) }
+                }
             }
-        }
-    }
+        },
+        stackAction = isCompact() || isShort(),
+    )
 }
 
 /** The statistics over the desktop, as MoonVibe's: the style over a preview of the screen, then where, how opaque and what it shows. */
@@ -1920,9 +1924,11 @@ private fun InputRows(settings: DesktopSettings, external: Boolean, save: ((Desk
             save { it.copy(trackpad = trackpad) }
         }
     }
-    InfoRow(stringResource(R.string.settings_layout), onClick = { choosingLayout = true }) {
-        Text(layoutName(settings.layout), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-    }
+    InfoRow(
+        stringResource(R.string.settings_layout),
+        text = layoutName(settings.layout),
+        onClick = { choosingLayout = true },
+    )
     SystemKeysRow()
     if (choosingLayout) {
         LayoutDialog(settings.layout, onDismiss = { choosingLayout = false }) { layout ->
@@ -2039,16 +2045,18 @@ private fun SystemKeysRow() {
     InfoRow(
         stringResource(R.string.settings_system_keys),
         text = stringResource(if (enabled) R.string.settings_system_keys_on else R.string.settings_system_keys_off),
-    ) {
-        if (!enabled) {
-            FilledTonalButton(shape = ControlShape, onClick = {
-                val details = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
-                    .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(context, DesktopKeysService::class.java).flattenToString())
-                runCatching { context.startActivity(details) }
-                    .onFailure { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            }) { Text(stringResource(R.string.action_turn_on)) }
-        }
-    }
+        action = if (!enabled) {
+            {
+                FilledTonalButton(shape = ControlShape, onClick = {
+                    val details = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                        .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(context, DesktopKeysService::class.java).flattenToString())
+                    runCatching { context.startActivity(details) }
+                        .onFailure { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                }) { Text(stringResource(R.string.action_turn_on)) }
+            }
+        } else null,
+        stackAction = isCompact() || isShort(),
+    )
 }
 
 @Composable

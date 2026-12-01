@@ -75,6 +75,7 @@ data class DesktopSettings(
         val locale = Locale.getDefault()
         when (locale.language) {
             "it", "de", "fr", "es", "pt" -> locale.language
+            "nl" -> if (locale.country == "BE") "be" else "us"
             "en" -> if (locale.country == "GB") "gb" else "us"
             else -> "us"
         }
@@ -86,7 +87,7 @@ data class DesktopSettings(
         const val MIN_STATS_OPACITY = 0.2f
 
         /** Layouts offered in the settings (XKB names). */
-        val LAYOUTS = listOf("us", "gb", "it", "de", "fr", "es", "pt")
+        val LAYOUTS = listOf("us", "gb", "be", "it", "de", "fr", "es", "pt")
 
         /** The phone screen's dim delays, in seconds; 0 is off. */
         val DIM_SECONDS = listOf(0, 15, 30, 60, 120, 300)

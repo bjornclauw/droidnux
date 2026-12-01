@@ -318,9 +318,11 @@ private fun PrefsPage(back: () -> Unit, onDone: () -> Unit) {
         ChoiceRow(R.string.settings_keyboard_kind, settings.androidKeyboard, R.string.settings_keyboard_full, R.string.settings_keyboard_android) { android ->
             save { it.copy(androidKeyboard = android) }
         }
-        InfoRow(stringResource(R.string.settings_layout), onClick = { choosingLayout = true }) {
-            Text(layoutName(settings.layout), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-        }
+        InfoRow(
+            stringResource(R.string.settings_layout),
+            text = layoutName(settings.layout),
+            onClick = { choosingLayout = true },
+        )
         PageSection(R.string.settings_startup)
         SwitchRow(R.string.settings_open_at_start, settings.openAtStart) { on -> save { it.copy(openAtStart = on) } }
     }
@@ -619,13 +621,15 @@ fun layoutName(layout: String): String {
     val names = mapOf(
         "us" to java.util.Locale.US, "gb" to java.util.Locale.UK, "it" to java.util.Locale.ITALY,
         "de" to java.util.Locale.GERMANY, "fr" to java.util.Locale.FRANCE,
+        "be" to java.util.Locale.Builder().setLanguage("nl").setRegion("BE").build(),
         "es" to java.util.Locale.Builder().setLanguage("es").setRegion("ES").build(),
         "pt" to java.util.Locale.Builder().setLanguage("pt").setRegion("PT").build(),
     )
+    fun name(of: String) = names[of]?.displayName ?: of
     return if (layout.isEmpty()) {
-        stringResource(R.string.layout_system, names[DesktopSettings().xkbLayout()]?.displayName.orEmpty())
+        stringResource(R.string.layout_system, name(DesktopSettings().xkbLayout()))
     } else {
-        names[layout]?.displayName ?: layout
+        name(layout)
     }
 }
 

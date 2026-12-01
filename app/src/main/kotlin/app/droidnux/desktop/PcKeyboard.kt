@@ -698,6 +698,15 @@ class PcKeyboard(private val context: Context, private val listener: Listener) {
                     k("ß", "?", "\\"), k("´", "`"), k("ü", "Ü"), k("+", "*", "~"), k("#", "'"),
                     k("ö", "Ö"), k("ä", "Ä"), k("<", ">", "|"), k(",", ";"), k(".", ":"), k("-", "_"),
                 ).letter(21, "z", null).letter(44, "y", null).letter(16, "q", "@").letter(18, "e", "€").letter(50, "m", "µ")
+                // Belgian AZERTY: French, with the punctuation one key over and "=" at the end.
+                "be" -> Layouts(id, true, true).labels(
+                    k("²", "³"), k("&", "1"), k("é", "2", "@"), k("\"", "3"), k("'", "4"),
+                    k("(", "5"), k("§", "6"), k("è", "7"), k("!", "8"), k("ç", "9"),
+                    k("à", "0"), k(")", "°"), k("-", "_"), k("^", "¨"), k("$", "*"),
+                    k("µ", "£"), k("m", "M"), k("ù", "%"), k("<", ">"), k(";", "."),
+                    k(":", "/"), k("=", "+"),
+                ).letter(16, "a", "@").letter(17, "z", null).letter(30, "q", null).letter(44, "w", null)
+                    .letter(18, "e", "€").apply { keys[50] = k(",", "?") }
                 // AZERTY: A and Q, Z and W change places, M goes next to L and its place takes the comma.
                 "fr" -> Layouts(id, true, true).labels(
                     k("²", "²"), k("&", "1"), k("é", "2", "~"), k("\"", "3", "#"), k("'", "4", "{"),

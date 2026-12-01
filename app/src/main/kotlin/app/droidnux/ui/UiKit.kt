@@ -96,9 +96,11 @@ fun InfoRow(
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     action: (@Composable () -> Unit)? = null,
+    /** Force [action] under the text, or beside it; null follows the pane's width. */
+    stackAction: Boolean? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    val stacked = LocalNarrowPane.current ?: isCompact()
+    val stacked = stackAction ?: LocalNarrowPane.current ?: isCompact()
     val background by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         label = "row",
