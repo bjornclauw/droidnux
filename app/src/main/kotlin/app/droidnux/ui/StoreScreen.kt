@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.droidnux.R
+import app.droidnux.container.AppStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -138,6 +139,7 @@ fun StoreTab(state: AppState, viewModel: AppViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) {
         viewModel.loadStoreIcons()
         viewModel.loadStoreCatalog()
+        viewModel.checkStoreUpdates()
     }
 
     AnimatedContent(
@@ -172,7 +174,7 @@ fun StoreTab(state: AppState, viewModel: AppViewModel, padding: PaddingValues) {
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
-                    viewModel.storeRemove(item.key, item.packages)
+                    viewModel.storeRemove(item)
                 }) { Text(stringResource(R.string.store_remove), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.action_cancel)) } },
@@ -191,7 +193,10 @@ private fun packageItem(found: app.droidnux.container.AppStore.Found) =
 
 /** The store's apps that are installed, and the packages installed from its search. */
 private fun installedItems(state: AppState): List<StoreItem> {
-    fun installed(item: StoreItem) = item.packages.first() in state.packages && (item.app != null || item.key in state.storePackages)
+    // The store lists its own apps and the ArtCraft suite itself; the rest of the catalog only once
+    // installed from its search (the catalog also lists apps Debian does not have installed).
+    fun installed(item: StoreItem) =
+        item.packages.first() in state.packages && (item.app != null || item.artcraft || item.key in state.storePackages)
     // An app installed from Flathub is listed as its Debian entry, whose page has both.
     val items = state.storeItems.filter { item -> installed(item) || item.alternative?.let(::installed) == true }
     val shown = items.flatMapTo(HashSet()) { listOfNotNull(it.key, it.alternative?.key) }
@@ -502,9 +507,11 @@ private fun PageHeader(title: String, padding: PaddingValues, nav: StoreNav, tra
 
 @Composable
 private fun StoreRow(item: StoreItem, state: AppState, viewModel: AppViewModel, nav: StoreNav) {
-    val job = state.storeJobs[item.key]
-    val installed = item.packages.first() in state.packages
-    val launcher = launcherOf(item, installed, viewModel)
+    // A Debian entry may be listed while its Flathub alternative is the installed one.
+    val shown = listOfNotNull(item, item.alternative).firstOrNull { it.packages.first() in state.packages } ?: item
+    val job = state.storeJobs[shown.key]
+    val installed = shown.packages.first() in state.packages
+    val launcher = launcherOf(shown, installed, viewModel)
     Column(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(RowShape).background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable { nav.open(StorePage.App(item.key)) }
@@ -517,10 +524,16 @@ private fun StoreRow(item: StoreItem, state: AppState, viewModel: AppViewModel, 
                 Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val summary = summaryOf(item)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Only Flathub has it; an app without the label comes from Debian.
-                    if (item.flathub) {
+                    // Only Flathub and ArtCraft have it; an app without the label comes from Debian.
+                    val source = when {
+                        shown.artcraft -> R.string.store_source_artcraft
+                        shown.flatpakSource == AppStore.FLATHUB_REMOTE -> R.string.store_source_flathub
+                        shown.flatpakSource == AppStore.ARTCRAFT_REMOTE -> R.string.store_source_artcraft
+                        else -> null
+                    }
+                    if (source != null) {
                         Text(
-                            stringResource(R.string.store_source_flathub), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            stringResource(source), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
@@ -530,7 +543,7 @@ private fun StoreRow(item: StoreItem, state: AppState, viewModel: AppViewModel, 
                     }
                 }
             }
-            StoreActions(item, job, installed, launcher, state, viewModel, nav, compact = true)
+            StoreActions(shown, job, installed, launcher, state, viewModel, nav, compact = true)
         }
         if (job != null) JobStatus(job)
     }
@@ -778,9 +791,13 @@ private fun StoreIcon(item: StoreItem, launcher: String?, state: AppState, viewM
 private fun JobStatus(job: StoreJob) {
     val text = when (job) {
         StoreJob.Queued -> stringResource(R.string.store_queued)
-        is StoreJob.Running -> if (job.removing) stringResource(R.string.store_removing)
-            else if (job.total > 0) stringResource(R.string.store_installing, job.done, job.total)
-            else stringResource(R.string.status_preparing)
+        is StoreJob.Running -> when {
+            job.downloading -> stringResource(R.string.store_downloading)
+            job.updating -> stringResource(R.string.store_updating)
+            job.removing -> stringResource(R.string.store_removing)
+            job.total > 0 -> stringResource(R.string.store_installing, job.done, job.total)
+            else -> stringResource(R.string.status_preparing)
+        }
         is StoreJob.Failed -> job.message
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -814,14 +831,23 @@ private fun StoreActions(
 ) {
     val context = LocalContext.current
     val padding = PaddingValues(horizontal = 18.dp)
+    // The item passed here is the installed one: the row or page picks between the alternatives.
+    val update = item.key in state.storeUpdates
     when {
         job == StoreJob.Queued || (job is StoreJob.Running && !job.removing) ->
             TextButton(onClick = { viewModel.storeCancel(item.key) }) { Text(stringResource(R.string.action_cancel)) }
         job is StoreJob.Running -> Unit
         installed -> {
+            if (update) {
+                FilledTonalButton(
+                    onClick = { viewModel.storeUpdate(item) },
+                    shape = ControlShape,
+                    contentPadding = padding,
+                ) { Text(stringResource(if (job is StoreJob.Failed) R.string.action_retry else R.string.store_update)) }
+            }
             // The desktop's own packages stay (the search finds them too).
             val removable = item.packages.none { it in app.droidnux.container.DesktopEnvironment.desktopPackages }
-            if (removable && (!compact || launcher == null)) {
+            if (removable && (!compact || (launcher == null && !update))) {
                 TextButton(onClick = { nav.remove(item) }) { Text(stringResource(R.string.store_remove)) }
             }
             if (launcher != null) {
@@ -830,10 +856,10 @@ private fun StoreActions(
                 }
             }
         }
-        job is StoreJob.Failed -> Button(onClick = { viewModel.storeInstall(item.key, item.packages) }, shape = ControlShape, contentPadding = padding) {
+        job is StoreJob.Failed -> Button(onClick = { viewModel.storeInstall(item) }, shape = ControlShape, contentPadding = padding) {
             Text(stringResource(R.string.action_retry))
         }
-        else -> Button(onClick = { viewModel.storeInstall(item.key, item.packages) }, shape = ControlShape, contentPadding = padding) {
+        else -> Button(onClick = { viewModel.storeInstall(item) }, shape = ControlShape, contentPadding = padding) {
             Text(stringResource(R.string.action_install))
         }
     }

@@ -23,23 +23,77 @@ object AppStore {
 
     /** A Flathub app as a store package: "flatpak:org.kde.krita". */
     const val FLATPAK = "flatpak:"
+    const val FLATHUB_REMOTE = "flathub"
+    const val ARTCRAFT_REMOTE = "artcraft-oci"
+    private const val ARTCRAFT_PREFIX = "ai.storyteller."
+    private const val FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+    private const val ARTCRAFT_REPO = "https://getartcraft.com/artcraft-oci.flatpakrepo"
+    const val FLATPAK_UPDATES_MARKER = "DROIDNUX_FLATPAK_UPDATES"
+    const val APT_UPDATES_MARKER = "DROIDNUX_APT_UPDATES"
+    const val UPDATE_CHECK_DONE = "DROIDNUX_UPDATE_CHECK_DONE"
 
     private fun flatpakIds(packages: List<String>) =
         packages.filter { it.startsWith(FLATPAK) }.map { it.removePrefix(FLATPAK) }.filter(::isFlatpakId)
 
+    /** The Flatpak remote that has [id]: ArtCraft's own OCI remote for its suite, Flathub otherwise. */
+    fun flatpakRemote(id: String) = if (id.startsWith(ARTCRAFT_PREFIX)) ARTCRAFT_REMOTE else FLATHUB_REMOTE
+
     fun isFlatpakId(id: String) = Regex("""[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}""").matches(id)
 
     /**
-     * Flathub's apps, system-wide (the store runs as root), Flatpak and the remote set up the
+     * Flatpak's OCI authenticator is a session service: a private bus gives it one, with its own
+     * output, so the service does not keep the job's output open after flatpak is done (which
+     * would leave the store's progress waiting forever).
+     */
+    private val OCI_SESSION_BUS = """
+        dbus-daemon --session --fork --print-address=1 --print-pid=1 > /tmp/.droidnux-flatpak-bus 2>/dev/null
+        DBUS_SESSION_BUS_ADDRESS=${'$'}(sed -n 1p /tmp/.droidnux-flatpak-bus)
+        DBUS_SESSION_BUS_PID=${'$'}(sed -n 2p /tmp/.droidnux-flatpak-bus)
+        export DBUS_SESSION_BUS_ADDRESS
+        trap 'kill "${'$'}DBUS_SESSION_BUS_PID" 2>/dev/null || true; rm -f /tmp/.droidnux-flatpak-bus' EXIT
+    """.trimIndent()
+
+    /**
+     * Flathub and ArtCraft's apps, system-wide (the store runs as root), the remotes set up the
      * first time; then DroidNux's GL extension for their runtime (DesktopEnvironment's FLATPAK_GL).
      */
-    private fun flatpakInstallScript(ids: List<String>, glScript: String) = """
+    private fun flatpakInstallScript(ids: List<String>, glScript: String): String {
+        val artcraft = ids.filter { flatpakRemote(it) == ARTCRAFT_REMOTE }
+        val flathub = ids.filter { flatpakRemote(it) == FLATHUB_REMOTE }
+        return """
         $HEADER
         command -v flatpak > /dev/null || $APT install -y --no-install-recommends flatpak || { $APT update && $APT install -y --no-install-recommends flatpak; }
-        flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+        flatpak remote-add --system --if-not-exists $FLATHUB_REMOTE $FLATHUB_REPO
+        ${if (artcraft.isEmpty()) "" else "flatpak remote-add --system --if-not-exists $ARTCRAFT_REMOTE $ARTCRAFT_REPO"}
+        ${if (artcraft.isEmpty()) "" else OCI_SESSION_BUS}
         # Not --noninteractive: that drops the "Installing 1/3… 45%" lines the store's progress reads.
-        flatpak install --system -y flathub ${ids.joinToString(" ")} < /dev/null
+        ${if (flathub.isEmpty()) "" else "flatpak install --system -y $FLATHUB_REMOTE ${flathub.joinToString(" ")} < /dev/null"}
+        ${if (artcraft.isEmpty()) "" else "flatpak install --system -y $ARTCRAFT_REMOTE ${artcraft.joinToString(" ")} < /dev/null"}
         $glScript || true
+        echo $DONE_MARKER
+        """.trimIndent()
+    }
+
+    private fun flatpakUpdateScript(ids: List<String>, glScript: String): String {
+        val artcraft = ids.any { flatpakRemote(it) == ARTCRAFT_REMOTE }
+        return """
+        $HEADER
+        flatpak remote-add --system --if-not-exists $FLATHUB_REMOTE $FLATHUB_REPO || true
+        ${if (artcraft) "flatpak remote-add --system --if-not-exists $ARTCRAFT_REMOTE $ARTCRAFT_REPO || true" else ""}
+        ${if (artcraft) OCI_SESSION_BUS else ""}
+        # Same format as install, so the store's progress keeps working for updates too.
+        flatpak update --system -y ${ids.joinToString(" ")} < /dev/null
+        $glScript || true
+        echo $DONE_MARKER
+        """.trimIndent()
+    }
+
+    /** A Debian app's packages only, upgraded together (never the rest of the desktop). */
+    private fun aptUpdateScript(names: List<String>) = """
+        $HEADER
+        $APT update
+        $APT install -y --only-upgrade --no-install-recommends ${names.joinToString(" ")}
+        $APT clean
         echo $DONE_MARKER
     """.trimIndent()
 
@@ -131,6 +185,140 @@ object AppStore {
     }
 
     /**
+     * Guest shell script updating [packages]: Flatpak apps from their own remote, or a Debian
+     * item's packages (never a full system upgrade). Ends with [DONE_MARKER].
+     */
+    fun updateScript(packages: List<String>): String {
+        flatpakIds(packages).takeIf { it.isNotEmpty() }?.let { return flatpakUpdateScript(it, DesktopEnvironment.FLATPAK_GL_SCRIPT) }
+        val names = packages.filter(::isPackageName)
+        require(names.isNotEmpty()) { "no package to update" }
+        return aptUpdateScript(names)
+    }
+
+    /**
+     * Lists installed Flatpak apps with updates and Debian packages apt would upgrade. A full
+     * `apt upgrade` is deliberately not used: it would update the desktop itself.
+     */
+    fun updateCheckScript() = """
+        export DEBIAN_FRONTEND=noninteractive
+        if command -v flatpak > /dev/null 2>&1; then
+            flatpak remote-add --system --if-not-exists $FLATHUB_REMOTE $FLATHUB_REPO || true
+            if flatpak list --app --columns=application 2>/dev/null | grep -q '^$ARTCRAFT_PREFIX'; then
+                flatpak remote-add --system --if-not-exists $ARTCRAFT_REMOTE $ARTCRAFT_REPO || true
+            fi
+            flatpak update --appstream > /dev/null 2>&1 || true
+            echo $FLATPAK_UPDATES_MARKER
+            flatpak remote-ls --system --updates --columns=application 2>/dev/null || true
+        else
+            echo $FLATPAK_UPDATES_MARKER
+        fi
+        echo $APT_UPDATES_MARKER
+        $APT update -qq > /dev/null 2>&1 || true
+        $APT -s upgrade 2>/dev/null | awk '${'$'}1 == "Inst" { print ${'$'}2 }' | cut -d: -f1 || true
+        echo $UPDATE_CHECK_DONE
+    """.trimIndent()
+
+    /** The Flatpak app ids and Debian package names of [output]; [valid] is false when the check did not finish. */
+    data class StoreUpdates(val flatpak: Set<String>, val apt: Set<String>, val valid: Boolean) {
+        /** This, without what updating [packages] fixed. */
+        fun without(packages: List<String>) = copy(
+            flatpak = flatpak - packages.filter { it.startsWith(FLATPAK) }.map { it.removePrefix(FLATPAK) }.toSet(),
+            apt = apt - packages.filterNot { it.startsWith(FLATPAK) }.map { it.substringBefore(':') }.toSet(),
+        )
+    }
+
+    /** [updates] in [updateCheckScript]'s format, which [parseStoreUpdates] reads back. */
+    fun formatStoreUpdates(updates: StoreUpdates) = buildString {
+        appendLine(FLATPAK_UPDATES_MARKER)
+        updates.flatpak.sorted().forEach { appendLine(it) }
+        appendLine(APT_UPDATES_MARKER)
+        updates.apt.sorted().forEach { appendLine(it) }
+        appendLine(UPDATE_CHECK_DONE)
+    }
+
+    /** An ArtCraft GitHub release: [tag] ("v0.23.1"), [version] ("0.23.1") and its arm64 .deb [url]. */
+    data class Release(val tag: String, val version: String, val url: String)
+
+    /**
+     * The latest GitHub release of [repo] with the arm64 .deb of [slug]; null when GitHub cannot
+     * be read (offline, rate limited) or the release has no tag.
+     */
+    fun latestRelease(repo: String, slug: String): Release? = try {
+        val text = open("https://api.github.com/repos/$repo/releases/latest").use { it.bufferedReader().readText() }
+        val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+        if (tag == null) null else {
+            val version = tag.removePrefix("v")
+            Release(tag, version, releaseAssetUrl(repo, slug, tag, version))
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+    /** The release asset's URL: the .deb ArtCraft builds for arm64. */
+    fun releaseAssetUrl(repo: String, slug: String, tag: String, version: String = tag.removePrefix("v")) =
+        "https://github.com/$repo/releases/download/$tag/$slug-$version-linux-aarch64.deb"
+
+    /** True when [latest] is newer than [installed]; the .deb revision ("-1") does not matter. */
+    fun isNewer(latest: String, installed: String): Boolean {
+        fun parts(version: String) =
+            version.removePrefix("v").substringBefore('-').split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val a = parts(latest)
+        val b = parts(installed)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    /** The version dpkg has installed for [pkg], or null when it is not installed. */
+    fun installedVersion(rootfs: File, pkg: String): String? {
+        val status = guestFile(rootfs, "var/lib/dpkg/status") ?: return null
+        var current = false
+        var version: String? = null
+        status.useLines { lines ->
+            for (line in lines) {
+                when {
+                    line.startsWith("Package: ") -> current = line.substringAfter("Package: ").trim() == pkg
+                    current && line.startsWith("Version: ") -> {
+                        version = line.substringAfter("Version: ").trim()
+                        return@useLines
+                    }
+                    current && line.isEmpty() -> return@useLines
+                }
+            }
+        }
+        return version
+    }
+
+    /** Installs the downloaded [path] (a .deb in the guest), upgrading it when already installed. */
+    fun localDebInstallScript(path: String) = """
+        $HEADER
+        $APT install -y --no-install-recommends $path
+        echo $DONE_MARKER
+    """.trimIndent()
+
+    fun parseStoreUpdates(output: String): StoreUpdates {
+        val flatpak = mutableSetOf<String>()
+        val apt = mutableSetOf<String>()
+        var section = 0
+        var valid = false
+        for (line in output.lineSequence()) {
+            when (line) {
+                FLATPAK_UPDATES_MARKER -> section = 1
+                APT_UPDATES_MARKER -> section = 2
+                UPDATE_CHECK_DONE -> valid = true
+                else -> when (section) {
+                    1 -> if (isFlatpakId(line)) flatpak += line
+                    2 -> line.substringBefore(':').takeIf(::isPackageName)?.let { apt += it }
+                }
+            }
+        }
+        return StoreUpdates(flatpak, apt, valid)
+    }
+
+    /**
      * Guest shell script removing [packages] and what only they needed.
      * Refuses (with [KEEP_MARKER]) when that would take any of [keep] away.
      */
@@ -211,6 +399,8 @@ object AppStore {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
+        // GitHub's API refuses requests without one; the others do not mind.
+        connection.setRequestProperty("User-Agent", "DroidNux")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${connection.responseCode}: $url")
         return connection.inputStream
     }

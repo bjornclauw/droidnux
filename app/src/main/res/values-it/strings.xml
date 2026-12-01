@@ -255,6 +255,12 @@
     <string name="store_development">Sviluppo</string>
     <string name="store_office">Ufficio</string>
     <string name="store_graphics">Grafica</string>
+    <string name="store_source_artcraft" translatable="false">ArtCraft</string>
+    <string name="store_artcraft" translatable="false">ArtCraft</string>
+    <string name="store_update">Aggiorna</string>
+    <string name="store_updating">Aggiornamento…</string>
+    <string name="store_downloading">Download in corso…</string>
+    <string name="store_release_read_failed">Impossibile leggere l’ultima versione</string>
     <string name="store_media">Multimedia</string>
     <string name="store_internet">Internet</string>
     <string name="store_vendor_debian">Debian</string>

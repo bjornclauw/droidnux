@@ -268,9 +268,21 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     LaunchedEffect(tab) { ScreenDimmer.setTouchpadShown(tab == Tab.TOUCHPAD) }
     var category by rememberSaveable { mutableStateOf<Category?>(null) }
     LaunchedEffect(Unit) { if (state.apps == null) viewModel.loadApps() }
+    // The check waits until the desktop is there, at most once per UPDATES_REFRESH_MS; the Debian
+    // catalog only adds items it can mark, so it re-maps the same results once it is loaded.
+    LaunchedEffect(state.ready) {
+        if (state.ready) viewModel.checkStoreUpdates()
+    }
+    LaunchedEffect(state.storeCatalog) {
+        if (state.storeCatalog != CatalogState.LOADING) viewModel.refreshStoreUpdateKeys()
+    }
 
     BackHandler(enabled = tab != Tab.HOME) { select(Tab.HOME) }
     val updates = !state.desktopUpToDate || Component.ALL.any { it.sha256.isNotEmpty() && state.components[it.id] == InstallState.NotInstalled }
+    val badges = buildSet {
+        if (updates) add(Tab.SETTINGS)
+        if (state.storeUpdates.isNotEmpty()) add(Tab.STORE)
+    }
     val compact = isCompact()
     val short = isShort()
     val rail = useRail()
@@ -331,7 +343,7 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
                 current = tab,
                 // The indicator follows the pages, under the finger too.
                 position = { pager.currentPage + pager.currentPageOffsetFraction },
-                badge = if (updates) Tab.SETTINGS else null,
+                badges = badges,
                 vertical = rail,
                 thickness = if (rail) railWidth else BAR_HEIGHT,
             ) { if (it != tab) select(it) }
@@ -386,13 +398,13 @@ private fun Badge(modifier: Modifier = Modifier) = Box(modifier.size(8.dp).clip(
  * The navigation, docked to an edge: a bar along the bottom, or with [vertical] a rail down the
  * right side. Each tab is its icon over its name, the current one on a rounded square at [position]
  * (the page shown, fractional while the pages move). The tab changes on touch down, without waiting
- * for the finger to lift. [badge] marks a tab with something waiting.
+ * for the finger to lift. [badges] marks the tabs with something waiting.
  */
 @Composable
 private fun NavBar(
     current: Tab,
     position: () -> Float,
-    badge: Tab?,
+    badges: Set<Tab>,
     vertical: Boolean,
     thickness: Dp,
     onSelect: (Tab) -> Unit,
@@ -481,7 +493,7 @@ private fun NavBar(
                         }
                         // Not RowScope's: this one sits in the tab's Box.
                         androidx.compose.animation.AnimatedVisibility(
-                            tab == badge && !selected,
+                            tab in badges && !selected,
                             Modifier.align(Alignment.TopCenter).padding(top = 8.dp).offset(x = 16.dp),
                             enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow)),
                             exit = scaleOut(),

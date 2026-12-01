@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withPermit
@@ -79,7 +80,14 @@ sealed interface StoreJob {
      * [done] of [total] steps (apt's downloads and setups, Flatpak's operations) once known, 0 of 0
      * before; [part] of the step under way, when Flatpak tells it.
      */
-    data class Running(val removing: Boolean, val done: Int = 0, val total: Int = 0, val part: Float = 0f) : StoreJob
+    data class Running(
+        val removing: Boolean,
+        val updating: Boolean = false,
+        val downloading: Boolean = false,
+        val done: Int = 0,
+        val total: Int = 0,
+        val part: Float = 0f,
+    ) : StoreJob
     data class Failed(val message: String) : StoreJob
 }
 
@@ -127,6 +135,8 @@ data class AppState(
     val storePackages: List<String> = emptyList(),
     /** The store's apt jobs, by store id (or package name, for search results). */
     val storeJobs: Map<String, StoreJob> = emptyMap(),
+    /** Store items with an available update, by item key. */
+    val storeUpdates: Set<String> = emptySet(),
     val storeSearch: StoreSearch? = null,
     /** The store's icons are downloaded: tiles look for theirs again. */
     val storeIcons: Boolean = false,
@@ -163,6 +173,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val apt = Mutex()
     private val storeJobs = mutableMapOf<String, Job>()
     private val storeProcesses = java.util.concurrent.ConcurrentHashMap<String, Process>()
+    private var updatesJob: Job? = null
+    private var lastStoreUpdates: AppStore.StoreUpdates? = null
+    /** The last update check's results, so the Store tab's badge shows at once on the next start. */
+    private val updatesFile = File(application.filesDir, "store-updates")
     private var searchJob: Job? = null
     // "-2": the icons of appstream.debian.org's catalog, not the archive's older ones.
     private val storeIconsDir = File(application.cacheDir, "store-icons-2")
@@ -194,6 +208,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             _state.update { it.copy(homeApps = home, storePackages = store) }
             refreshPackages()
+        }
+        viewModelScope.launch {
+            val updates = withContext(Dispatchers.IO) {
+                runCatching { AppStore.parseStoreUpdates(updatesFile.readText()) }.getOrNull()
+            }
+            if (updates?.valid == true) {
+                lastStoreUpdates = updates
+                applyStoreUpdateKeys(updates)
+            }
         }
         viewModelScope.launch {
             val installed = withContext(Dispatchers.IO) { container.installer.isInstalled(_state.value.distro) }
@@ -252,11 +275,78 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun storeLauncher(packages: List<String>, launcher: String? = null): String? =
         launcher ?: packages.firstNotNullOfOrNull { AppStore.desktopId(rootfs, it) }
 
-    /** Installs [packages] for the store entry [key], after the apt jobs before it. */
-    fun storeInstall(key: String, packages: List<String>) = startStoreJob(key, packages, remove = false)
+    /** Installs [item]: its ArtCraft GitHub release .deb, or its Debian/Flatpak packages. */
+    fun storeInstall(item: StoreItem) =
+        if (item.release != null) startReleaseJob(item, update = false)
+        else startStoreJob(item.key, item.packages, remove = false)
 
-    /** Removes [packages] (and what only they needed) for the store entry [key]. */
-    fun storeRemove(key: String, packages: List<String>) = startStoreJob(key, packages, remove = true)
+    /** Removes [item]'s packages (and what only they needed). */
+    fun storeRemove(item: StoreItem) = startStoreJob(item.key, item.packages, remove = true)
+
+    /** Updates [item] only: its ArtCraft release .deb, its Flatpak app, or its Debian packages. */
+    fun storeUpdate(item: StoreItem) =
+        if (item.release != null) startReleaseJob(item, update = true)
+        else startStoreJob(item.key, item.packages, remove = false, update = true)
+
+    /**
+     * Checks Flatpak, Debian and the ArtCraft GitHub releases for updates, at most once per
+     * [UPDATES_REFRESH_MS], and marks the store items that have one. [force] for a manual check.
+     */
+    fun checkStoreUpdates(force: Boolean = false) {
+        if (!_state.value.ready || updatesJob?.isActive == true) return
+        if (!force && updatesFile.isFile &&
+            System.currentTimeMillis() - updatesFile.lastModified() < UPDATES_REFRESH_MS
+        ) {
+            return
+        }
+        updatesJob = viewModelScope.launch {
+            val output = withContext(Dispatchers.IO) {
+                runCatching { container.shell(_state.value.distro, AppStore.updateCheckScript()).output }.getOrNull()
+            } ?: return@launch
+            val updates = AppStore.parseStoreUpdates(output)
+            if (!updates.valid) return@launch
+            val withReleases = withContext(Dispatchers.IO) { updates.withLatestReleases(_state.value) }
+            lastStoreUpdates = withReleases
+            applyStoreUpdateKeys(withReleases)
+            withContext(Dispatchers.IO) {
+                runCatching { updatesFile.writeText(AppStore.formatStoreUpdates(withReleases)) }
+            }
+        }
+    }
+
+    /**
+     * [this] plus the installed ArtCraft apps whose GitHub release is newer than the installed
+     * .deb (by their package name, like apt's own updates).
+     */
+    private fun AppStore.StoreUpdates.withLatestReleases(state: AppState): AppStore.StoreUpdates {
+        val newer = state.storeItems.mapNotNull { item ->
+            val release = item.release ?: return@mapNotNull null
+            val pkg = item.packages.first()
+            if (pkg !in state.packages) return@mapNotNull null
+            val latest = runCatching { AppStore.latestRelease(release.repo, release.slug) }.getOrNull()
+                ?: return@mapNotNull null
+            val installed = AppStore.installedVersion(rootfs, pkg) ?: return@mapNotNull null
+            pkg.takeIf { AppStore.isNewer(latest.version, installed) }
+        }
+        return if (newer.isEmpty()) this else copy(apt = apt + newer)
+    }
+
+    /** The catalog now knows more items: map the last check's results onto them without asking again. */
+    fun refreshStoreUpdateKeys() {
+        lastStoreUpdates?.let(::applyStoreUpdateKeys)
+    }
+
+    private fun applyStoreUpdateKeys(updates: AppStore.StoreUpdates) {
+        val keys = _state.value.storeItems.flatMap { item ->
+            listOfNotNull(item, item.alternative).filter { candidate ->
+                candidate.packages.any { pkg ->
+                    if (pkg.startsWith(AppStore.FLATPAK)) pkg.removePrefix(AppStore.FLATPAK) in updates.flatpak
+                    else pkg.substringBefore(':') in updates.apt
+                }
+            }.map { it.key }
+        }.toSet()
+        _state.update { it.copy(storeUpdates = keys) }
+    }
 
     /** Stops a waiting or running job; a stopped apt is finished by the next job's dpkg --configure. */
     fun storeCancel(key: String) {
@@ -264,19 +354,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         storeProcesses[key]?.destroy()
     }
 
-    private fun startStoreJob(key: String, packages: List<String>, remove: Boolean) {
+    private fun startStoreJob(key: String, packages: List<String>, remove: Boolean, update: Boolean = false) {
         if (storeJobs[key]?.isActive == true) return
-        storeJobs[key] = viewModelScope.launch { runStoreJob(key, packages, remove) }
+        storeJobs[key] = viewModelScope.launch { runStoreJob(key, packages, remove, update) }
     }
 
     /** Runs one apt job; true when apt succeeded (a failure stays in the job's state). */
-    private suspend fun runStoreJob(key: String, packages: List<String>, remove: Boolean): Boolean {
+    private suspend fun runStoreJob(key: String, packages: List<String>, remove: Boolean, update: Boolean = false): Boolean {
         fun set(job: StoreJob?) = _state.update { if (job == null) it.copy(storeJobs = it.storeJobs - key) else it.copy(storeJobs = it.storeJobs + (key to job)) }
         set(StoreJob.Queued)
         try {
             val error = apt.withLock {
-                set(StoreJob.Running(remove))
-                withContext(Dispatchers.IO) { runApt(key, packages, remove) { done, total, part -> set(StoreJob.Running(remove, done, total, part)) } }
+                set(StoreJob.Running(remove, updating = update))
+                withContext(Dispatchers.IO) {
+                    runApt(key, packages, remove, update) { done, total, part ->
+                        set(StoreJob.Running(remove, updating = update, done = done, total = total, part = part))
+                    }
+                }
             }
             refreshPackages()
             if (error != null) {
@@ -285,10 +379,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             set(null)
             // Search installs are listed with the installed apps; catalog ones are known already.
-            if (StoreCatalog.get(key) == null) {
+            // Updates change no listing.
+            if (!update && StoreCatalog.get(key) == null) {
                 val list = if (remove) _state.value.storePackages - key else (_state.value.storePackages + key).distinct()
                 _state.update { it.copy(storePackages = list) }
                 withContext(Dispatchers.IO) { writeLines(storeFile, list) }
+            }
+            if (update) {
+                _state.update { it.copy(storeUpdates = it.storeUpdates - key) }
+                persistUpdatesWithout(packages)
             }
             appsJob?.join()
             loadApps()
@@ -300,13 +399,93 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Runs apt in the container; null when it succeeded, else the reason. */
-    private fun runApt(key: String, packages: List<String>, remove: Boolean, progress: (Int, Int, Float) -> Unit): String? {
-        val script = if (remove) {
-            AppStore.removeScript(packages, DesktopEnvironment.desktopPackages)
-        } else {
-            AppStore.installScript(packages, Locale.getDefault().language)
+    private fun startReleaseJob(item: StoreItem, update: Boolean) {
+        if (storeJobs[item.key]?.isActive == true) return
+        storeJobs[item.key] = viewModelScope.launch { runReleaseJob(item, update) }
+    }
+
+    /**
+     * Downloads [item]'s latest GitHub release .deb and installs it (upgrading when [update]),
+     * through apt for its dependencies. The job states are apt's, plus a download phase.
+     */
+    private suspend fun runReleaseJob(item: StoreItem, update: Boolean): Boolean {
+        val release = item.release ?: return false
+        fun set(job: StoreJob?) = _state.update { if (job == null) it.copy(storeJobs = it.storeJobs - item.key) else it.copy(storeJobs = it.storeJobs + (item.key to job)) }
+        set(StoreJob.Queued)
+        try {
+            val error = apt.withLock {
+                set(StoreJob.Running(removing = false, updating = update, downloading = true))
+                withContext(Dispatchers.IO) {
+                    try {
+                        val latest = AppStore.latestRelease(release.repo, release.slug)
+                            ?: return@withContext getApplication<Application>().getString(R.string.store_release_read_failed)
+                        if (update) {
+                            val installed = AppStore.installedVersion(rootfs, item.packages.first())
+                            // A previous job or the desktop may already have updated it.
+                            if (installed != null && !AppStore.isNewer(latest.version, installed)) return@withContext null
+                        }
+                        if (!isActive) throw CancellationException("cancelled")
+                        val file = File(rootfs, "tmp/droidnux-store-${item.key}.deb")
+                        try {
+                            AppStore.download(latest.url, file)
+                            if (!isActive) throw CancellationException("cancelled")
+                            set(StoreJob.Running(removing = false, updating = update))
+                            runShell(item.key, AppStore.localDebInstallScript("/tmp/${file.name}")) { done, total, part ->
+                                set(StoreJob.Running(removing = false, updating = update, done = done, total = total, part = part))
+                            }
+                        } finally {
+                            file.delete()
+                            File(file.parentFile, "${file.name}.part").delete()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e.message ?: e.toString()
+                    }
+                }
+            }
+            refreshPackages()
+            if (error != null) {
+                set(StoreJob.Failed(error))
+                return false
+            }
+            set(null)
+            if (update) {
+                _state.update { it.copy(storeUpdates = it.storeUpdates - item.key) }
+                persistUpdatesWithout(item.packages)
+            }
+            appsJob?.join()
+            loadApps()
+            return true
+        } catch (e: CancellationException) {
+            set(null)
+            withContext(kotlinx.coroutines.NonCancellable) { refreshPackages() }
+            throw e
         }
+    }
+
+    /** The persisted updates no longer list what updating [packages] fixed. */
+    private suspend fun persistUpdatesWithout(packages: List<String>) {
+        val saved = lastStoreUpdates?.without(packages)
+        lastStoreUpdates = saved
+        withContext(Dispatchers.IO) {
+            if (saved != null) runCatching { updatesFile.writeText(AppStore.formatStoreUpdates(saved)) }
+            else runCatching { updatesFile.delete() }
+        }
+    }
+
+    /** Runs apt in the container; null when it succeeded, else the reason. */
+    private fun runApt(key: String, packages: List<String>, remove: Boolean, update: Boolean = false, progress: (Int, Int, Float) -> Unit): String? {
+        val script = when {
+            update -> AppStore.updateScript(packages)
+            remove -> AppStore.removeScript(packages, DesktopEnvironment.desktopPackages)
+            else -> AppStore.installScript(packages, Locale.getDefault().language)
+        }
+        return runShell(key, script, remove, progress)
+    }
+
+    /** Runs [script] in the container, reading its progress; null when it succeeded, else the reason. */
+    private fun runShell(key: String, script: String, remove: Boolean = false, progress: (Int, Int, Float) -> Unit): String? {
         val process = container.spawnShell(_state.value.distro, script)
         storeProcesses[key] = process
         var ok = false
@@ -461,11 +640,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The store's icon called [name] (off the main thread), null until downloaded; a Flathub app's ("flatpak:<id>") on demand. */
+    /** The store's icon called [name] (off the main thread), null until downloaded; a Flathub app's ("flatpak:<id>") or ArtCraft's ("artcraft:<slug>") on demand. */
     fun storeIcon(name: String): Bitmap? {
         storeBitmaps.get("store:$name")?.let { return it }
+        val artcraft = name.removePrefix("artcraft:").takeIf { it != name }
         val id = name.removePrefix(AppStore.FLATPAK).takeIf { it != name && AppStore.isFlatpakId(it) }
-        val file = File(storeIconsDir, if (id != null) "flatpak-$id.png" else "$name.png")
+        val file = File(
+            storeIconsDir,
+            when {
+                artcraft != null -> "artcraft-$artcraft.webp"
+                id != null -> "flatpak-$id.png"
+                else -> "$name.png"
+            },
+        )
+        if (artcraft != null && !file.isFile) {
+            runCatching { AppStore.download("https://getartcraft.com/images/apps/$artcraft/icon.webp", file) }
+        }
         if (id != null && !file.isFile) runCatching { AppStore.download(FlathubCatalog.iconUrl(id), file) }
         return file.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }?.also { storeBitmaps.put("store:$name", it) }
     }
@@ -669,6 +859,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         /** Lines of the desktop's install kept for the log to send (the wizard shows fewer). */
         const val LOG_LINES = 100
         const val APPS_REFRESH_MS = 30_000L
+        const val UPDATES_REFRESH_MS = 12 * 60 * 60 * 1000L
         val GPU_NAME = Regex("""Adreno \(TM\) (\d+)""")
         val APT_SUMMARY = Regex("""(\d+) upgraded, (\d+) newly installed""")
         val APT_REMOVE = Regex("""(\d+) to remove""")

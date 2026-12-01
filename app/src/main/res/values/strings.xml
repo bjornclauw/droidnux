@@ -262,6 +262,12 @@
     <string name="store_internet">Internet</string>
     <string name="store_vendor_debian">Debian</string>
     <string name="store_source_flathub" translatable="false">Flathub</string>
+    <string name="store_source_artcraft" translatable="false">ArtCraft</string>
+    <string name="store_artcraft" translatable="false">ArtCraft</string>
+    <string name="store_update">Update</string>
+    <string name="store_updating">Updating…</string>
+    <string name="store_downloading">Downloading…</string>
+    <string name="store_release_read_failed">Could not read the latest release</string>
     <string name="store_vendor_microsoft">Microsoft · official repository</string>
     <string name="store_open">Open</string>
     <string name="store_remove">Remove</string>

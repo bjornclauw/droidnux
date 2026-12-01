@@ -13,6 +13,7 @@ enum class StoreCategory(val label: Int, val icon: ImageVector, val filters: Lis
     DEVELOPMENT(R.string.store_development, Icons.Code, listOf("IDE", "TextEditor", "WebDevelopment", "Database", "RevisionControl")),
     OFFICE(R.string.store_office, Icons.Document, listOf("WordProcessor", "Spreadsheet", "Presentation", "Finance", "Viewer", "Dictionary")),
     GRAPHICS(R.string.store_graphics, Icons.Palette, listOf("RasterGraphics", "VectorGraphics", "Photography", "3DGraphics", "Viewer", "Scanning")),
+    ARTCRAFT(R.string.store_artcraft, Icons.Palette),
     MEDIA(R.string.store_media, Icons.Music, listOf("Audio", "Video", "Player", "AudioVideoEditing", "Music")),
     INTERNET(R.string.store_internet, Icons.Globe, listOf("WebBrowser", "Email", "Chat", "FileTransfer", "RemoteAccess")),
     GAMES(R.string.store_games, Icons.Gamepad, listOf("ActionGame", "ArcadeGame", "BoardGame", "CardGame", "LogicGame", "StrategyGame", "AdventureGame")),
@@ -167,10 +168,17 @@ object StoreCatalog {
 }
 
 /**
+ * Where an ArtCraft app's .deb comes from: its GitHub [repo] ("storytold/photocraft") and the
+ * release asset's [slug] ("photocraft").
+ */
+data class ReleaseSource(val repo: String, val slug: String)
+
+/**
  * What the store shows: one of its own apps ([app]), with Debian's catalog entry for it when
  * there is one ([catalog]), or an app of the catalog alone. [key] names its apt jobs: the
  * store's id, or the package. A Flathub app's package is "flatpak:<id>" ([flathub]): alone, or
- * as the [alternative] of a Debian one.
+ * as the [alternative] of a Debian one. An ArtCraft app is a .deb from its GitHub release
+ * ([release]).
  */
 data class StoreItem(
     val key: String,
@@ -182,16 +190,26 @@ data class StoreItem(
     val app: StoreApp? = null,
     val catalog: AppCatalog.App? = null,
     val alternative: StoreItem? = null,
+    /** A remote icon (AppViewModel.storeIcon): "artcraft:<slug>" for the ArtCraft suite. */
+    val iconName: String? = null,
+    /** An ArtCraft app installed from its GitHub release .deb (its [packages] is the package name). */
+    val release: ReleaseSource? = null,
 ) {
     val flathub: Boolean get() = packages.first().startsWith(AppStore.FLATPAK)
 
+    /** The Flatpak remote ("flathub" or "artcraft-oci"), null for a Debian package. */
+    val flatpakSource: String? get() = if (flathub) AppStore.flatpakRemote(packages.first().removePrefix(AppStore.FLATPAK)) else null
+
+    /** ArtCraft's own apps, installed from their release .deb rather than Flathub. */
+    val artcraft: Boolean get() = release != null
+
     /** The store icon's name (see AppStore.downloadIcons); a Flathub app's is its AppStream id, the [key]. */
-    val icon: String get() = app?.icon ?: if (flathub) key else packages.first()
+    val icon: String get() = iconName ?: app?.icon ?: if (flathub) key else packages.first()
 
     companion object {
         fun curated(catalog: Map<String, AppCatalog.App>): List<StoreItem> = StoreCatalog.APPS.map { app ->
             StoreItem(app.id, app.name, null, app.packages, app.category, app, catalog[app.icon] ?: catalog[app.packages.first()])
-        }
+        } + ArtCraftCatalog.items()
 
         /**
          * The store's apps, then the rest of Debian's catalog, then Flathub's apps Debian lacks: those
