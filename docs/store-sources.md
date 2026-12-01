@@ -42,6 +42,8 @@ but not used by the store entries.
 - Catalog and screenshots: Flathub's AppStream metadata.
 - Icons: `dl.flathub.org/repo/appstream/aarch64/icons/128x128/<id>.png`.
 - Verification: Flatpak's signed OSTree metadata and commits.
+- Android status: the sandbox blockers and the plan to make Flathub launch are in
+  [Flathub on Android](../research/flathub-on-android.md).
 
 ## GitHub direct releases (ArtCraft and SolidCraft)
 
