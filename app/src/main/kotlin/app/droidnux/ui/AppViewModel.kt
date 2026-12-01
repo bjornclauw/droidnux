@@ -2,11 +2,13 @@ package app.droidnux.ui
 
 import android.app.ActivityManager
 import android.app.Application
+import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.droidnux.InstallService
 import app.droidnux.R
 import app.droidnux.container.AppCatalog
 import app.droidnux.container.FlathubCatalog
@@ -17,7 +19,9 @@ import app.droidnux.container.Container
 import app.droidnux.container.DesktopEnvironment
 import app.droidnux.container.Distro
 import app.droidnux.container.InstallProgress
+import app.droidnux.container.InstallException
 import app.droidnux.desktop.DesktopSessionService
+import app.droidnux.desktop.SessionKill
 import app.droidnux.desktop.SessionPause
 import app.droidnux.display.DisplayCore
 import kotlinx.coroutines.CancellationException
@@ -27,6 +31,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -130,6 +137,8 @@ data class AppState(
     val sessionRunning: Boolean = false,
     /** The running session is paused: its processes are stopped (SessionPause). */
     val sessionPaused: Boolean = false,
+    /** Android killed the last session and the user has not been told yet (SessionKill). */
+    val sessionKilled: Boolean = false,
     /** The Home's quick launch: desktop ids, in the user's order. */
     val homeApps: List<String> = emptyList(),
     /** Packages installed in the rootfs, as dpkg says. */
@@ -151,6 +160,11 @@ data class AppState(
     val storeItems: List<StoreItem> = StoreItem.curated(emptyMap()),
     val storeCatalog: CatalogState = CatalogState.LOADING,
 ) {
+    /** Something is being installed or removed (InstallService keeps the process alive meanwhile). */
+    val installing: Boolean
+        get() = rootfs is InstallState.Installing || desktopInstalling || (setup != null && !setup.done && setup.error == null) ||
+            components.values.any { it is InstallState.Installing } || storeJobs.values.any { it !is StoreJob.Failed }
+
     /** Everything the desktop needs is there: the home screen instead of the first-run wizard. */
     val ready: Boolean get() = rootfs == InstallState.Installed && desktopInstalled && setup == null
 }
@@ -205,6 +219,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val wallpaperFile: File get() = DesktopEnvironment.wallpaperFile(rootfs)
 
     init {
+        viewModelScope.launch {
+            state.map { it.installing }.distinctUntilChanged().dropWhile { !it }.collect { InstallService.set(application, it) }
+        }
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) {
                 runCatching { DesktopEnvironment.parseApps(appsCache.readText()) }.getOrNull()
@@ -265,7 +282,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val services = getApplication<Application>().getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
         val running = services.orEmpty().any { it.started && it.service.className == DesktopSessionService::class.java.name }
         val paused = running && SessionPause.isPaused(getApplication())
-        _state.update { state -> state.copy(sessionRunning = running, sessionPaused = paused) }
+        val killed = SessionKill.pending(getApplication())
+        _state.update { state -> state.copy(sessionRunning = running, sessionPaused = paused, sessionKilled = killed) }
+    }
+
+    /** The user has read that Android killed the session. */
+    fun dismissSessionKilled() {
+        SessionKill.dismiss(getApplication())
+        getApplication<Application>().getSystemService(NotificationManager::class.java)
+            .cancel(DesktopSessionService.KILLED_NOTIFICATION_ID)
+        _state.update { it.copy(sessionKilled = false) }
     }
 
     /** Sets the Home's quick launch (desktop ids, in order). */
@@ -701,7 +727,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         appsJob = viewModelScope.launch {
             val apps = runCatching {
                 withContext(Dispatchers.IO) {
-                    DesktopEnvironment.prepare(rootfs, File(getApplication<Application>().applicationInfo.nativeLibraryDir))
+                    DesktopEnvironment.prepare(getApplication(), rootfs)
                 }
                 val result = container.shell(_state.value.distro, DesktopEnvironment.appsCommand(Locale.getDefault().language))
                 DesktopEnvironment.parseApps(result.output).also { apps ->
@@ -852,11 +878,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return installed && upToDate
     }
 
-    fun install() {
+    fun install(keepHome: Boolean = false) {
         if (installJob?.isActive == true) return
         installJob = viewModelScope.launch {
             try {
-                installRootfs()
+                installRootfs(keepHome)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -865,11 +891,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun installRootfs() {
+    private suspend fun installRootfs(keepHome: Boolean = false) {
         val distro = _state.value.distro
         _state.update { it.copy(rootfs = InstallState.Installing(null), guest = null) }
         try {
-            container.installer.install(distro) { progress ->
+            container.installer.install(distro, keepHome) { progress ->
                 _state.update { it.copy(rootfs = InstallState.Installing(progress)) }
             }
             _state.update { it.copy(rootfs = InstallState.Installed) }
@@ -924,8 +950,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun installComponentNow(component: Component) {
         setComponent(component, InstallState.Installing(null))
         try {
-            container.components.install(rootfs, component) { progress ->
+            container.components.install(rootfs, component, { progress ->
                 setComponent(component, InstallState.Installing(progress))
+            }) {
+                component.setup?.let { script ->
+                    setComponent(component, InstallState.Installing(null))
+                    val result = container.shell(_state.value.distro, script)
+                    if (result.exitCode != 0) {
+                        throw InstallException(result.output.lines().lastOrNull { it.isNotBlank() } ?: "exit status ${result.exitCode}")
+                    }
+                }
             }
             refreshComponent(component)
         } catch (e: CancellationException) {

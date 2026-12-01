@@ -82,6 +82,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -500,7 +501,7 @@ private fun ListPage(
 ) {
     var query by rememberSaveable(title) { mutableStateOf("") }
     var filter by rememberSaveable(title) { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val counts = remember(items, filters) {
         filters.map { f -> f to items.count { f in it.catalog?.categories.orEmpty() } }.filter { it.second > 0 }
     }
@@ -510,7 +511,7 @@ private fun ListPage(
             filtered,
             query,
             installed = { item -> listOfNotNull(item, item.alternative).any { it.packages.first() in state.packages } },
-        ) { context.getString(it) }
+        ) { resources.getString(it) }
     }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
     Column(Modifier.fillMaxSize()) {

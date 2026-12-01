@@ -183,8 +183,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
     /** Moves the desktop to the phone, keeping the session: the monitor goes black until switched back. */
     fun switchToPhone(context: android.content.Context) {
-        val display = display ?: return
-        if (!connected || display.isInternal) return
+        if (!connected || display?.displayId == Display.DEFAULT_DISPLAY) return
         setTarget(DisplayTarget.PHONE)
         dismiss()
         context.startActivity(android.content.Intent(context, DesktopActivity::class.java))
@@ -458,7 +457,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
     private fun findDisplay() {
         val manager = displays ?: return
         val found = manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && !it.isInternal }
+            .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
         val previous = display
         if (found != null && found.displayId == previous?.displayId) {
             // A replug can keep the id but replace the Display object; keep the fresh one.
@@ -572,10 +571,10 @@ private class MouseCaptureView(
     }
 
     override fun onPointerCaptureChange(hasCapture: Boolean) {
+        super.onPointerCaptureChange(hasCapture)
         if (hasCapture) {
             // Mouse moves must not wait for the phone screen's next frame.
-            requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_NONE)
-            requestUnbufferedDispatch(InputDevice.SOURCE_MOUSE_RELATIVE)
+            requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
         }
         onCaptureChanged(hasCapture)
     }
