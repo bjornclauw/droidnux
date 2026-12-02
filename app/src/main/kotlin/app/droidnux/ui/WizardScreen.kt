@@ -130,6 +130,7 @@ fun WizardScreen(state: AppState, viewModel: AppViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var apps by rememberSaveable { mutableStateOf(StoreCatalog.WIZARD_DEFAULT) }
     var wallpaper by rememberSaveable { mutableStateOf("") }
+    var wallpaperLight by rememberSaveable { mutableStateOf(false) }
     // An installation already under way (the activity was recreated) shows its progress.
     val current = if (state.setup != null) INSTALL else step
     // Free space, rechecked when the user comes back (from freeing some).
@@ -157,8 +158,15 @@ fun WizardScreen(state: AppState, viewModel: AppViewModel) {
                     1 -> PrefsPage(back = { step = 0 }) { step = 2 }
                     2 -> AccountPage(back = { step = 1 }, dot = 1, pages = DOTS) { step = 3 }
                     3 -> AppsPage(state, viewModel, apps, { apps = it }, back = { step = 2 }) { step = 4 }
-                    4 -> WallpapersPage(viewModel, wallpaper, back = { step = 3 }) { chosen ->
+                    4 -> WallpapersPage(
+                        viewModel,
+                        wallpaper,
+                        wallpaperLight,
+                        back = { step = 3 },
+                        onLightChange = { wallpaperLight = it },
+                    ) { chosen, chosenLight ->
                         wallpaper = chosen.orEmpty()
+                        wallpaperLight = chosenLight
                         DesktopSettings.update(context) { it.copy(wallpaper = chosen.orEmpty()) }
                         step = 5
                     }
@@ -166,7 +174,7 @@ fun WizardScreen(state: AppState, viewModel: AppViewModel) {
                         state,
                         short = DESKTOP_BYTES + apps.mapNotNull(StoreCatalog::get).sumOf { it.sizeMb } * 1_000_000L - free,
                         back = { step = 4 },
-                    ) { viewModel.runSetup(apps, wallpaper = wallpaper.ifEmpty { null }) }
+                    ) { viewModel.runSetup(apps, wallpaper = wallpaper.ifEmpty { null }, light = wallpaperLight) }
                     else -> InstallPage(state, viewModel)
                 }
             }
@@ -481,8 +489,10 @@ private fun AppsPage(
 private fun WallpapersPage(
     viewModel: AppViewModel,
     current: String,
+    light: Boolean,
     back: () -> Unit,
-    onDone: (String?) -> Unit,
+    onLightChange: (Boolean) -> Unit,
+    onDone: (String?, Boolean) -> Unit,
 ) {
     WizardPage(
         title = stringResource(R.string.settings_wallpapers),
@@ -490,7 +500,7 @@ private fun WallpapersPage(
         back = back,
         fill = true,
         actions = {
-            TextButton(onClick = { onDone(null) }, modifier = Modifier.height(48.dp)) {
+            TextButton(onClick = { onDone(null, light) }, modifier = Modifier.height(48.dp)) {
                 Text(stringResource(R.string.wallpaper_skip))
             }
         },
@@ -499,10 +509,21 @@ private fun WallpapersPage(
             viewModel = viewModel,
             applied = current,
             initial = current,
-            onApply = { Result.success(Unit) },
-            onApplied = { background -> onDone(background.key) },
+            initialLight = light,
+            onApply = { _, _ -> Result.success(Unit) },
+            onApplied = { background, chosenLight ->
+                onLightChange(chosenLight)
+                onDone(background.key, chosenLight)
+            },
             onReset = { Result.success(Unit) },
-            onResetDone = { onDone(null) },
+            onResetDone = { chosenLight ->
+                onLightChange(chosenLight)
+                onDone(null, chosenLight)
+            },
+            onLightChange = { value ->
+                onLightChange(value)
+                Result.success(Unit)
+            },
             resetLabel = R.string.wallpaper_use_default,
             modifier = Modifier.weight(1f),
         )

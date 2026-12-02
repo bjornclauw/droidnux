@@ -32,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.droidnux.R
 import app.droidnux.desktop.DesktopSettings
+import app.droidnux.desktop.WallpaperTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,14 +75,17 @@ internal fun WallpaperSettingsPage(
     viewModel: AppViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     WallpaperBrowser(
         viewModel = viewModel,
         applied = settings.wallpaper,
         initial = settings.wallpaper,
-        onApply = { viewModel.applyWallpaper(it) },
-        onApplied = { background -> save { it.copy(wallpaper = background.key) } },
-        onReset = { viewModel.resetWallpaper() },
+        initialLight = remember { WallpaperTheme.isLight(context) },
+        onApply = { background, light -> viewModel.applyWallpaper(background, light) },
+        onApplied = { background, _ -> save { it.copy(wallpaper = background.key) } },
+        onReset = { light -> viewModel.resetWallpaper(light) },
         onResetDone = { save { it.copy(wallpaper = "") } },
+        onLightChange = { light -> viewModel.rethemeWallpaper(light) },
         modifier = modifier,
     )
 }
@@ -94,10 +99,12 @@ internal fun WallpaperBrowser(
     viewModel: AppViewModel,
     applied: String,
     initial: String,
-    onApply: suspend (OmarchyBackground) -> Result<Unit>,
-    onApplied: (OmarchyBackground) -> Unit,
-    onReset: (suspend () -> Result<Unit>)?,
-    onResetDone: (() -> Unit)?,
+    initialLight: Boolean,
+    onApply: suspend (OmarchyBackground, Boolean) -> Result<Unit>,
+    onApplied: (OmarchyBackground, Boolean) -> Unit,
+    onReset: (suspend (Boolean) -> Result<Unit>)?,
+    onResetDone: ((Boolean) -> Unit)?,
+    onLightChange: suspend (Boolean) -> Result<Unit>,
     resetLabel: Int = R.string.wallpaper_reset,
     applyLabel: Int = R.string.wallpaper_apply,
     modifier: Modifier = Modifier,
@@ -109,6 +116,7 @@ internal fun WallpaperBrowser(
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selected by rememberSaveable { mutableStateOf(initial) }
     var chosen by rememberSaveable { mutableStateOf(applied) }
+    var light by remember { mutableStateOf(initialLight) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -163,12 +171,12 @@ internal fun WallpaperBrowser(
         scope.launch {
             busy = true
             message = null
-            val result = onApply(background)
+            val result = onApply(background, light)
             busy = false
             if (result.isSuccess) {
                 selected = background.key
                 chosen = background.key
-                onApplied(background)
+                onApplied(background, light)
             } else {
                 message = context.getString(
                     R.string.wallpaper_failed,
@@ -183,12 +191,30 @@ internal fun WallpaperBrowser(
         scope.launch {
             busy = true
             message = null
-            val result = onReset()
+            val result = onReset(light)
             busy = false
             if (result.isSuccess) {
                 chosen = ""
                 selected = ""
-                onResetDone?.invoke()
+                onResetDone?.invoke(light)
+            } else {
+                message = context.getString(
+                    R.string.wallpaper_failed,
+                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                )
+            }
+        }
+    }
+
+    fun setLight(value: Boolean) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            message = null
+            val result = onLightChange(value)
+            busy = false
+            if (result.isSuccess) {
+                light = value
             } else {
                 message = context.getString(
                     R.string.wallpaper_failed,
@@ -270,6 +296,28 @@ internal fun WallpaperBrowser(
                         ) {
                             Text(stringResource(resetLabel), maxLines = 1)
                         }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.wallpaper_dark),
+                            fontSize = 11.sp,
+                            color = if (light) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Switch(
+                            checked = light,
+                            onCheckedChange = ::setLight,
+                            enabled = !busy,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                        Text(
+                            stringResource(R.string.wallpaper_light),
+                            fontSize = 11.sp,
+                            color = if (light) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

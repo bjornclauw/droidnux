@@ -115,6 +115,8 @@
     <string name="wallpaper_apply">Apply</string>
     <string name="wallpaper_applying">Applying…</string>
     <string name="wallpaper_reset">Reset</string>
+    <string name="wallpaper_dark">Dark</string>
+    <string name="wallpaper_light">Light</string>
     <string name="wallpaper_use_default">Use default</string>
     <string name="wallpaper_skip">Skip</string>
     <string name="wallpaper_default">DroidNux default</string>

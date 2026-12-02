@@ -10,6 +10,14 @@ import java.util.List;
  * the same colours as the Plasma scheme.
  */
 public final class DroidNuxTerminal {
+    /**
+     * The reference light algorithm saturates the image colours fully, which
+     * makes the prompt pills look unrelated to the wallpaper; keep most of it.
+     */
+    private static final double LIGHT_SATURATION = 0.65;
+    /** Light ANSI colours sit behind the prompt's light text; keep the pills readable. */
+    private static final double LIGHT_CONTRAST = 4.5;
+
     private DroidNuxTerminal() {}
 
     /** One terminal palette: special colours and the 24 ANSI colours. */
@@ -41,6 +49,77 @@ public final class DroidNuxTerminal {
             this.cursor = cursor;
             this.colors = colors;
         }
+    }
+
+    /**
+     * The light terminal palette of [palette], based on the KDE tool's light
+     * pywal scheme but keeping the wallpaper's own character like dark mode.
+     */
+    public static Palette light(DroidNuxPalette.Palette palette) {
+        int[] neutral = palette.tones.get("neutral");
+        int[] secondary = palette.tones.get("secondary");
+        int[] primary = palette.tones.get("primary");
+        int[] tertiary = palette.tones.get("tertiary");
+        int surface = palette.light.get("surface");
+        // Near-black pixels have no reliable hue; dark mode already drops them.
+        List<Integer> best = new ArrayList<>();
+        for (int color : palette.best) {
+            if (luminance(color) >= 0.02) best.add(color);
+        }
+
+        int intenseStart = blend(surface, secondary[25], 0.8);
+        int faintStart = blend(surface, secondary[25], 0.7);
+        List<Integer> all = new ArrayList<>();
+        all.add(surface);
+        int tone = 50;
+        for (int x = 0; x < 7 && all.size() <= 7; x++) {
+            if (x < best.size()) {
+                int c = lighten(scaleSaturation(best.get(x), LIGHT_SATURATION), 0.2, neutral[99]);
+                all.add(blendToContrast(c, surface, neutral[10], LIGHT_CONTRAST, 0.01, false));
+            } else {
+                if (all.size() <= 7) {
+                    all.add(blendToContrast(scaleSaturation(primary[tone], LIGHT_SATURATION), surface, neutral[10], LIGHT_CONTRAST, 0.01, false));
+                }
+                if (all.size() <= 7) {
+                    all.add(blendToContrast(scaleSaturation(tertiary[tone], LIGHT_SATURATION), surface, neutral[10], LIGHT_CONTRAST, 0.01, false));
+                }
+                if (tone < 91) tone += 8;
+            }
+        }
+
+        List<Integer> ranked = new ArrayList<>(all.subList(1, all.size()));
+        ranked.sort(Comparator.comparingDouble(DroidNuxTerminal::luminance));
+
+        List<Integer> normal = new ArrayList<>();
+        normal.add(surface);
+        List<Integer> intense = new ArrayList<>();
+        intense.add(intenseStart);
+        List<Integer> faint = new ArrayList<>();
+        faint.add(faintStart);
+        for (int color : ranked.subList(Math.max(0, ranked.size() - 7), ranked.size())) {
+            normal.add(blend(neutral[1], color, 0.95));
+            intense.add(blend(neutral[1], color, 0.82));
+            faint.add(blend(surface, color, 0.7));
+        }
+        while (normal.size() < 8) normal.add(surface);
+        while (intense.size() < 8) intense.add(intenseStart);
+        while (faint.size() < 8) faint.add(faintStart);
+
+        int[] colors = new int[24];
+        for (int i = 0; i < 8; i++) {
+            colors[i] = normal.get(i);
+            colors[i + 8] = intense.get(i);
+            colors[i + 16] = faint.get(i);
+        }
+        return new Palette(
+                surface,
+                neutral[8],
+                blend(neutral[8], palette.light.get("primary"), 0.35),
+                blend(surface, secondary[25], 0.98),
+                secondary[25],
+                blend(surface, secondary[25], 0.88),
+                palette.light.get("onSurface"),
+                colors);
     }
 
     /** The dark terminal palette of [palette]. */
@@ -163,6 +242,42 @@ public final class DroidNuxTerminal {
         double p = value * (1 - s);
         double q = value * (1 - s * f);
         double t = value * (1 - s * (1 - f));
+        double outR;
+        double outG;
+        double outB;
+        switch ((int) i % 6) {
+            case 0: outR = value; outG = t; outB = p; break;
+            case 1: outR = q; outG = value; outB = p; break;
+            case 2: outR = p; outG = value; outB = t; break;
+            case 3: outR = p; outG = q; outB = value; break;
+            case 4: outR = t; outG = p; outB = value; break;
+            default: outR = value; outG = p; outB = q; break;
+        }
+        return (clamp((int) outR) << 16) | (clamp((int) outG) << 8) | clamp((int) outB);
+    }
+
+    /** The colour with its HSV saturation set to [saturation] (0 to 1), keeping hue and value. */
+    private static int scaleSaturation(int color, double saturation) {
+        double r = ((color >> 16) & 0xff) / 255.0;
+        double g = ((color >> 8) & 0xff) / 255.0;
+        double b = (color & 0xff) / 255.0;
+        double max = Math.max(r, Math.max(g, b));
+        double min = Math.min(r, Math.min(g, b));
+        double delta = max - min;
+        double h = 0;
+        if (delta != 0) {
+            if (max == r) h = ((g - b) / delta) % 6;
+            else if (max == g) h = (b - r) / delta + 2;
+            else h = (r - g) / delta + 4;
+            h /= 6.0;
+            if (h < 0) h += 1.0;
+        }
+        double value = max * 255.0;
+        double i = Math.floor(h * 6.0);
+        double f = h * 6.0 - i;
+        double p = value * (1 - saturation);
+        double q = value * (1 - saturation * f);
+        double t = value * (1 - saturation * (1 - f));
         double outR;
         double outG;
         double outB;

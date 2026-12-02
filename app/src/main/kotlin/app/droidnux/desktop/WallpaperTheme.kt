@@ -26,19 +26,34 @@ import org.json.JSONObject
  */
 object WallpaperTheme {
     const val SCHEME_ID = "DroidNux"
+    private const val LIGHT_SCHEME_ID = "DroidNuxLight"
     private const val THEME_NAME = "DroidNux"
     private const val STARSHIP_MARKER = "# DroidNux: generated, the wallpaper sets the palette"
     private const val WALLPAPER_DIR = ".local/share/wallpapers/DroidNux"
     private const val WALLPAPER_POINTER = ".local/share/droidnux/wallpaper"
     private const val PENDING = ".local/share/droidnux/theme-pending"
+    private const val THEME_SCHEME = ".local/share/droidnux/theme-scheme"
+    /** Whether the desktop actually has the light theme now; applying dark after light also resets the icons. */
+    private const val APPLIED_LIGHT = "wallpaper-light"
     private const val STARSHIP = ".config/starship.toml"
     private const val STARSHIP_BACKUP = ".config/starship.toml.droidnux-backup"
     private const val KONSOLE_FONT = "JetBrainsMono NF,11,-1,5,50,0,0,0,0,0,0,0,0,0,0,1"
     private const val FONT = "Noto Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
     private const val SMALL_FONT = "Noto Sans,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 
+    /** Whether the desktop's last applied theme is the light one; the switch starts here. */
+    fun isLight(context: Context): Boolean =
+        runCatching { File(context.filesDir, APPLIED_LIGHT).takeIf { it.isFile }?.readText()?.trim() == "1" }
+            .getOrDefault(false)
+
     /** Applies [background]: downloads it, derives the palette and writes everything. */
-    suspend fun apply(context: Context, rootfs: File, user: String, background: OmarchyBackground): Result<Unit> =
+    suspend fun apply(
+        context: Context,
+        rootfs: File,
+        user: String,
+        background: OmarchyBackground,
+        light: Boolean = false,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val image = OmarchyCatalog.image(context, background)
@@ -47,6 +62,7 @@ object WallpaperTheme {
                     name = "${background.theme}/${background.name}",
                     wallpaperName = "${background.sha}.jpg",
                     reset = false,
+                    light = light,
                 )
             }
         }
@@ -56,7 +72,7 @@ object WallpaperTheme {
      * like a custom wallpaper, then restores Breeze style/icons, panel 50 and
      * fonts 11/9.
      */
-    suspend fun reset(context: Context, rootfs: File, user: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun reset(context: Context, rootfs: File, user: String, light: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val image = DesktopEnvironment.defaultWallpaperFile(rootfs).takeIf { it.isFile }
                 ?: DesktopEnvironment.wallpaperFile(rootfs).takeIf { it.isFile }
@@ -66,6 +82,7 @@ object WallpaperTheme {
                 name = "DroidNux default",
                 wallpaperName = "default.jpg",
                 reset = true,
+                light = light,
             )
         }
     }
@@ -78,11 +95,15 @@ object WallpaperTheme {
         name: String,
         wallpaperName: String,
         reset: Boolean,
+        light: Boolean,
     ) {
         val bitmap = decode(image)
         try {
             val palette = palette(bitmap)
-            val terminal = DroidNuxTerminal.dark(palette)
+            val terminal = if (light) DroidNuxTerminal.light(palette) else DroidNuxTerminal.dark(palette)
+            val schemeId = if (light) LIGHT_SCHEME_ID else SCHEME_ID
+            val iconsChanged = isLight(context) != light
+            // The app's own "From your desktop" theme stays dark until it follows light mode too.
             writeAppColors(context, palette)
             val guestHome = "/home/${user.ifEmpty { "droidnux" }}"
             // Plasma applies a JPEG named by content; WebP in an extensionless
@@ -94,22 +115,33 @@ object WallpaperTheme {
                 output.toByteArray()
             }
 
-            writeUser(rootfs, user, ".local/share/color-schemes/$SCHEME_ID.colors", renderPlasma(context, palette, name))
+            writeUser(rootfs, user, ".local/share/color-schemes/$schemeId.colors", renderPlasma(context, palette, name, light))
             // The live tab scheme has a new name on every apply, so Konsole loads it fresh.
             val live = "${SCHEME_ID}Live${System.currentTimeMillis().toString(36)}"
-            writeUser(rootfs, user, ".local/share/konsole/$SCHEME_ID.colorscheme", renderKonsole(context, terminal, "$THEME_NAME ($name)"))
-            writeUser(rootfs, user, ".local/share/konsole/$live.colorscheme", renderKonsole(context, terminal, "$THEME_NAME Live ($name)"))
+            val description = if (light) "$THEME_NAME Light ($name)" else "$THEME_NAME ($name)"
+            val liveDescription = if (light) "$THEME_NAME Light Live ($name)" else "$THEME_NAME Live ($name)"
+            writeUser(rootfs, user, ".local/share/konsole/$SCHEME_ID.colorscheme", renderKonsole(context, terminal, description))
+            writeUser(rootfs, user, ".local/share/konsole/$live.colorscheme", renderKonsole(context, terminal, liveDescription))
             writeUser(rootfs, user, ".local/share/droidnux/konsole-scheme", "$live\n".toByteArray())
             writeUser(rootfs, user, ".local/share/konsole/$SCHEME_ID.profile", konsoleProfile(SCHEME_ID))
             writeUser(rootfs, user, ".local/share/konsole/${SCHEME_ID}Tmp.profile", konsoleTempProfile(live))
             writeUser(rootfs, user, wallpaperFile, jpeg)
             writeUser(rootfs, user, WALLPAPER_POINTER, "$wallpaper\n".toByteArray())
-            writeUser(rootfs, user, ".cache/wal/colors.json", renderWal(palette, terminal, wallpaper))
+            writeUser(rootfs, user, ".cache/wal/colors.json", renderWal(terminal, wallpaper))
             writeStarship(rootfs, user, renderStarship(context))
             writeKonsoleDefault(rootfs, user)
-            writePlasmaConfig(rootfs, user, reset = reset, wallpaper = "file://$wallpaper")
+            writeUser(rootfs, user, THEME_SCHEME, "$schemeId\n".toByteArray())
+            writePlasmaConfig(
+                rootfs, user,
+                reset = reset,
+                wallpaper = "file://$wallpaper",
+                schemeId = schemeId,
+                light = light,
+                iconsChanged = iconsChanged,
+            )
             writePending(rootfs, user, if (reset) "reset" else "apply")
             DesktopEnvironment.requestLaunch(rootfs, DesktopEnvironment.THEME_DESKTOP_ID)
+            runCatching { File(context.filesDir, APPLIED_LIGHT).writeText(if (light) "1" else "0") }
         } finally {
             bitmap.recycle()
         }
@@ -131,15 +163,18 @@ object WallpaperTheme {
         return DroidNuxPalette.fromPixels(pixels, bitmap.width, bitmap.height)
     }
 
-    private fun renderPlasma(context: Context, palette: DroidNuxPalette.Palette, name: String): ByteArray {
-        val values = palette.dark.mapValues { hex(it.value) }.toMutableMap()
-        for ((key, color) in palette.extrasDark) {
+    private fun renderPlasma(context: Context, palette: DroidNuxPalette.Palette, name: String, light: Boolean): ByteArray {
+        val roles = if (light) palette.light else palette.dark
+        val extras = if (light) palette.extrasLight else palette.extrasDark
+        val values = roles.mapValues { hex(it.value) }.toMutableMap()
+        for ((key, color) in extras) {
             values["extra_${key}_color"] = hex(color.color)
             values["extra_${key}_container"] = hex(color.container)
         }
-        values["SCHEME_ID"] = SCHEME_ID
-        values["SCHEME_NAME"] = name
-        return render(asset(context, "theme/plasma-dark.colors.template"), values).toByteArray()
+        values["SCHEME_ID"] = if (light) LIGHT_SCHEME_ID else SCHEME_ID
+        values["SCHEME_NAME"] = if (light) "$name (Light)" else name
+        val template = if (light) "theme/plasma-light.colors.template" else "theme/plasma-dark.colors.template"
+        return render(asset(context, template), values).toByteArray()
     }
 
     private fun renderKonsole(context: Context, terminal: DroidNuxTerminal.Palette, description: String): ByteArray {
@@ -170,7 +205,7 @@ object WallpaperTheme {
         return STARSHIP_MARKER + "\n" + base
     }
 
-    private fun renderWal(palette: DroidNuxPalette.Palette, terminal: DroidNuxTerminal.Palette, wallpaper: String): ByteArray {
+    private fun renderWal(terminal: DroidNuxTerminal.Palette, wallpaper: String): ByteArray {
         val special = JSONObject()
             .put("background", hex(terminal.background))
             .put("backgroundIntense", hex(terminal.backgroundIntense))
@@ -178,7 +213,7 @@ object WallpaperTheme {
             .put("foreground", hex(terminal.foreground))
             .put("foregroundIntense", hex(terminal.foregroundIntense))
             .put("foregroundFaint", hex(terminal.foregroundFaint))
-            .put("cursor", hex(palette.dark.getValue("onSurface")))
+            .put("cursor", hex(terminal.cursor))
         val colors = JSONObject()
         for (i in 0..23) colors.put("color$i", hex(terminal.colors[i]))
         val wal = JSONObject()
@@ -212,17 +247,31 @@ object WallpaperTheme {
     }
 
     /** The parts Plasma reads without the live apply: colour scheme, fonts, panel height and wallpaper. */
-    private fun writePlasmaConfig(rootfs: File, user: String, reset: Boolean, wallpaper: String) {
-        setKey(rootfs, user, ".config/kdeglobals", "General", "ColorScheme", SCHEME_ID)
+    private fun writePlasmaConfig(
+        rootfs: File,
+        user: String,
+        reset: Boolean,
+        wallpaper: String,
+        schemeId: String,
+        light: Boolean,
+        iconsChanged: Boolean,
+    ) {
+        setKey(rootfs, user, ".config/kdeglobals", "General", "ColorScheme", schemeId)
         for (key in listOf("font", "menuFont", "toolBarFont", "activeFont")) {
             setKey(rootfs, user, ".config/kdeglobals", "General", key, FONT)
         }
         setKey(rootfs, user, ".config/kdeglobals", "General", "smallestReadableFont", SMALL_FONT)
         if (reset) {
-            setKey(rootfs, user, ".config/kdeglobals", "Icons", "Theme", "breeze-dark")
+            setKey(rootfs, user, ".config/kdeglobals", "Icons", "Theme", if (light) "breeze" else "breeze-dark")
             setKey(rootfs, user, ".config/kdeglobals", "KDE", "widgetStyle", "Breeze")
             setKey(rootfs, user, ".config/kdeglobals", "KDE", "LookAndFeelPackage", "org.droidnux.desktop")
             setKey(rootfs, user, ".config/plasmarc", "Theme", "name", "default")
+        } else if (light) {
+            // A light desktop needs light icons, also when the app data outlived the rootfs.
+            setKey(rootfs, user, ".config/kdeglobals", "Icons", "Theme", "breeze")
+        } else if (iconsChanged) {
+            // Back from light mode: the original dark icons.
+            setKey(rootfs, user, ".config/kdeglobals", "Icons", "Theme", "breeze-dark")
         }
 
         val applets = readUser(rootfs, user, ".config/plasma-org.kde.plasma.desktop-appletsrc")

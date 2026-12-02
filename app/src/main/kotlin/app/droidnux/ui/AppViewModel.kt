@@ -916,6 +916,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         reinstall: Boolean = false,
         keepHome: Boolean = false,
         wallpaper: String? = null,
+        light: Boolean = false,
     ) {
         if (setupJob?.isActive == true) return
         setupJob = viewModelScope.launch {
@@ -949,7 +950,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val background = withContext(Dispatchers.IO) {
                             OmarchyCatalog.load(getApplication()).getOrThrow().firstOrNull { it.key == wallpaper }
                         } ?: error("wallpaper not found")
-                        applyWallpaperNow(background).getOrThrow()
+                        applyWallpaperNow(background, light).getOrThrow()
                     }.onFailure { error ->
                         _state.update { it.copy(desktopLog = it.desktopLog + "\n" + "wallpaper: ${error.message}") }
                     }
@@ -975,21 +976,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Applies [background] to the running desktop (or to the next start), then remembers it. */
-    suspend fun applyWallpaper(background: OmarchyBackground): Result<Unit> =
-        withContext(Dispatchers.IO) { applyWallpaperNow(background) }
+    suspend fun applyWallpaper(background: OmarchyBackground, light: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) { applyWallpaperNow(background, light) }
 
     /** Goes back to the default wallpaper and its generated colours. */
-    suspend fun resetWallpaper(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun resetWallpaper(light: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         val user = DesktopSettings.load(getApplication()).user
-        WallpaperTheme.reset(getApplication(), rootfs, user).onSuccess {
+        WallpaperTheme.reset(getApplication(), rootfs, user, light).onSuccess {
             DesktopSettings.update(getApplication()) { it.copy(wallpaper = "") }
             refreshDesktopColors()
         }
     }
 
-    private suspend fun applyWallpaperNow(background: OmarchyBackground): Result<Unit> {
+    /** Switches the current wallpaper (or the default) to dark or light without choosing a new one. */
+    suspend fun rethemeWallpaper(light: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val settings = DesktopSettings.load(getApplication())
+        if (settings.wallpaper.isEmpty()) {
+            WallpaperTheme.reset(getApplication(), rootfs, settings.user, light).onSuccess { refreshDesktopColors() }
+        } else {
+            val background = OmarchyCatalog.load(getApplication()).getOrNull()
+                ?.firstOrNull {
+                    it.key == settings.wallpaper ||
+                        "${it.theme}/${it.file}" == settings.wallpaper ||
+                        "${it.theme}/${it.name}" == settings.wallpaper
+                }
+                ?: return@withContext Result.failure(IllegalStateException("wallpaper not found"))
+            applyWallpaperNow(background, light)
+        }
+    }
+
+    private suspend fun applyWallpaperNow(background: OmarchyBackground, light: Boolean): Result<Unit> {
         val user = DesktopSettings.load(getApplication()).user
-        return WallpaperTheme.apply(getApplication(), rootfs, user, background).onSuccess {
+        return WallpaperTheme.apply(getApplication(), rootfs, user, background, light).onSuccess {
             DesktopSettings.update(getApplication()) { it.copy(wallpaper = background.key) }
             refreshDesktopColors()
         }

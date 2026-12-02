@@ -15,6 +15,8 @@ else
     exit 0
 fi
 config=$home/.config
+# The colour scheme the app generated last: DroidNux (dark) or DroidNuxLight.
+theme_scheme=$(cat "$home/.local/share/droidnux/theme-scheme" 2> /dev/null | tr -d '\r\n')
 panel_file=$config/plasma-org.kde.plasma.desktop-appletsrc
 shell_file=$config/plasmashellrc
 font='Noto Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1'
@@ -22,26 +24,37 @@ small='Noto Sans,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1'
 
 if [ "$mode" = reset ]; then
     # The default wallpaper's own Material You palette, then Breeze style/icons.
-    scheme=DroidNux
+    scheme=${theme_scheme:-DroidNux}
     konsole_scheme=DroidNux
     wallpaper=$(cat "$home/.local/share/droidnux/wallpaper" 2> /dev/null)
     [ -n "$wallpaper" ] || wallpaper=$home/.local/share/wallpapers/DroidNux/default.jpg
     plasma-apply-desktoptheme default > /dev/null 2>&1 || true
 elif [ "$mode" = apply ]; then
-    scheme=DroidNux
+    scheme=${theme_scheme:-DroidNux}
     konsole_scheme=DroidNux
     wallpaper=$(cat "$home/.local/share/droidnux/wallpaper" 2> /dev/null)
     [ -n "$wallpaper" ] || wallpaper=$home/.local/share/wallpapers/DroidNux/current.jpg
 else
-    # defaults: only the panel height and fonts, not a theme.
-    scheme=
+    # defaults: the last generated scheme and the panel/fonts, but no wallpaper
+    # or Konsole change. This also restores the scheme if Plasma dropped its name.
+    scheme=${theme_scheme:-}
     konsole_scheme=
     wallpaper=
 fi
 
-# Plasma and the apps that follow its colour scheme.
+# Plasma and the apps that follow its colour scheme. plasma-apply-colorscheme
+# does nothing when the scheme name is already the session's (the app writes
+# [General] ColorScheme first), so apply a uniquely named copy, then the real one.
 if [ -n "$scheme" ]; then
-    plasma-apply-colorscheme "$scheme" > /dev/null 2>&1 || true
+    plasma_scheme_file=$home/.local/share/color-schemes/$scheme.colors
+    if [ -f "$plasma_scheme_file" ]; then
+        tmp=DroidNuxTmp$$
+        tmp_file=$home/.local/share/color-schemes/$tmp.colors
+        sed "s/^ColorScheme=.*/ColorScheme=$tmp/" "$plasma_scheme_file" > "$tmp_file"
+        plasma-apply-colorscheme "$tmp_file" > /dev/null 2>&1 || true
+        plasma-apply-colorscheme "$plasma_scheme_file" > /dev/null 2>&1 || true
+        rm -f "$tmp_file"
+    fi
 fi
 
 # The wallpaper (skipped when the image is missing, as on a reset before the

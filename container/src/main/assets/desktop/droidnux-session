@@ -338,6 +338,10 @@ fi
 ! command -v flatpak > /dev/null ||
     flatpak override --user --filesystem=home --filesystem=/sdcard --filesystem=/mnt/media_rw &
 LAUNCH_AFTER=plasmashell
+# The app writes the theme itself; a leftover KDE Material You Colors autostart
+# would keep applying its own MaterialYouDark scheme over the generated one.
+rm -f "$HOME/.config/autostart/kde-material-you-colors.desktop" \
+    "$HOME/mytu-autostart-run.sh" "$HOME/mytu-autostart.desktop" "$HOME/mytu-autostart.sh"
 # The app writes colours, wallpaper and Konsole scheme into the user's home, then
 # starts a hidden launcher that runs droidnux-theme; one selected before the
 # first start is applied here once plasmashell is up.
