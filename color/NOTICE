@@ -1,0 +1,9 @@
+Material Color Utilities
+Copyright 2021 Google LLC
+https://github.com/material-foundation/material-color-utilities
+
+Licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+
+The KDE Material You Colors 2.3.0 scheme and terminal mappings are from
+https://github.com/luisbocanegra/kde-material-you-colors (GPL-3.0), ported in
+DroidNuxPalette and DroidNuxTerminal.

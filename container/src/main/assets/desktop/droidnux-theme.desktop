@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=DroidNux theme
+Comment=Apply the colours, wallpaper and Konsole scheme the app wrote
+Exec=@THEME_SCRIPT@
+NoDisplay=true
+Terminal=false

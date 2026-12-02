@@ -17,5 +17,6 @@ dependencyResolutionManagement {
 rootProject.name = "DroidNux"
 
 include(":app")
+include(":color")
 include(":container")
 include(":display")

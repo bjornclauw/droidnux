@@ -120,15 +120,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
-/** Pages after the welcome, one dot each: preferences, account, apps, Android, installation. */
-private const val DOTS = 5
+/** Pages after the welcome, one dot each: preferences, account, apps, wallpapers, Android, installation. */
+private const val DOTS = 6
 private const val INSTALL = DOTS
 
-/** First run: a welcome, the app's preferences, the account, the apps, the Android settings, then the installation. */
+/** First run: a welcome, the app's preferences, the account, the apps, the wallpaper, the Android settings, then the installation. */
 @Composable
 fun WizardScreen(state: AppState, viewModel: AppViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var apps by rememberSaveable { mutableStateOf(StoreCatalog.WIZARD_DEFAULT) }
+    var wallpaper by rememberSaveable { mutableStateOf("") }
     // An installation already under way (the activity was recreated) shows its progress.
     val current = if (state.setup != null) INSTALL else step
     // Free space, rechecked when the user comes back (from freeing some).
@@ -156,11 +157,16 @@ fun WizardScreen(state: AppState, viewModel: AppViewModel) {
                     1 -> PrefsPage(back = { step = 0 }) { step = 2 }
                     2 -> AccountPage(back = { step = 1 }, dot = 1, pages = DOTS) { step = 3 }
                     3 -> AppsPage(state, viewModel, apps, { apps = it }, back = { step = 2 }) { step = 4 }
-                    4 -> ChecksPage(
+                    4 -> WallpapersPage(viewModel, wallpaper, back = { step = 3 }) { chosen ->
+                        wallpaper = chosen.orEmpty()
+                        DesktopSettings.update(context) { it.copy(wallpaper = chosen.orEmpty()) }
+                        step = 5
+                    }
+                    5 -> ChecksPage(
                         state,
                         short = DESKTOP_BYTES + apps.mapNotNull(StoreCatalog::get).sumOf { it.sizeMb } * 1_000_000L - free,
-                        back = { step = 3 },
-                    ) { viewModel.runSetup(apps) }
+                        back = { step = 4 },
+                    ) { viewModel.runSetup(apps, wallpaper = wallpaper.ifEmpty { null }) }
                     else -> InstallPage(state, viewModel)
                 }
             }
@@ -470,6 +476,39 @@ private fun AppsPage(
     }
 }
 
+/** The Omarchy picker before the first desktop: Apply remembers it, Skip and Use default leave the DroidNux default. */
+@Composable
+private fun WallpapersPage(
+    viewModel: AppViewModel,
+    current: String,
+    back: () -> Unit,
+    onDone: (String?) -> Unit,
+) {
+    WizardPage(
+        title = stringResource(R.string.settings_wallpapers),
+        dot = 3,
+        back = back,
+        fill = true,
+        actions = {
+            TextButton(onClick = { onDone(null) }, modifier = Modifier.height(48.dp)) {
+                Text(stringResource(R.string.wallpaper_skip))
+            }
+        },
+    ) {
+        WallpaperBrowser(
+            viewModel = viewModel,
+            applied = current,
+            initial = current,
+            onApply = { Result.success(Unit) },
+            onApplied = { background -> onDone(background.key) },
+            onReset = { Result.success(Unit) },
+            onResetDone = { onDone(null) },
+            resetLabel = R.string.wallpaper_use_default,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 @Composable
 private fun AppChoice(app: StoreApp, selected: Boolean, state: AppState, viewModel: AppViewModel, modifier: Modifier, onToggle: () -> Unit) {
     val background by animateColorAsState(
@@ -511,7 +550,7 @@ private fun AppChoice(app: StoreApp, selected: Boolean, state: AppState, viewMod
 private fun ChecksPage(state: AppState, short: Long, back: () -> Unit, onInstall: () -> Unit) {
     WizardPage(
         title = stringResource(R.string.wizard_checks_title),
-        dot = 3,
+        dot = 4,
         back = back,
         actions = { NextButton(R.string.action_install, enabled = short <= 0, onClick = onInstall) },
     ) {
@@ -532,6 +571,7 @@ private fun WizardPage(
     back: (() -> Unit)?,
     pages: Int = DOTS,
     width: Dp = 640.dp,
+    fill: Boolean = false,
     header: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
@@ -541,11 +581,15 @@ private fun WizardPage(
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().fadingEdges(scroll).verticalScroll(scroll)
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (fill) Modifier else Modifier.fadingEdges(scroll).verticalScroll(scroll))
                 .padding(horizontal = side, vertical = if (compact) 24.dp else 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.widthIn(max = width).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.widthIn(max = width).then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AnimatedContent(
                         title,

@@ -1,0 +1,714 @@
+[
+  {
+    "theme": "catppuccin",
+    "file": "1-totoro.webp",
+    "path": "themes/catppuccin/backgrounds/1-totoro.webp",
+    "sha": "7005d31c3cce94302c4250b4b348a8454f2617e8",
+    "version": "v4.5.0",
+    "name": "1-totoro"
+  },
+  {
+    "theme": "catppuccin",
+    "file": "2-waves.webp",
+    "path": "themes/catppuccin/backgrounds/2-waves.webp",
+    "sha": "a7cc4d4d7dff60ce07e9b2187f40dcfdb6833f82",
+    "version": "v4.5.0",
+    "name": "2-waves"
+  },
+  {
+    "theme": "catppuccin",
+    "file": "3-blue-eye.webp",
+    "path": "themes/catppuccin/backgrounds/3-blue-eye.webp",
+    "sha": "5030f368087720c98e36111a87de5d270d2a45e6",
+    "version": "v4.5.0",
+    "name": "3-blue-eye"
+  },
+  {
+    "theme": "catppuccin-latte",
+    "file": "1-catppuccin-latte.png",
+    "path": "themes/catppuccin-latte/backgrounds/1-catppuccin-latte.png",
+    "sha": "ee0cd94ab09e904d3c7866774965fd60f45f74c4",
+    "version": "v3.3.3",
+    "name": "1-catppuccin-latte"
+  },
+  {
+    "theme": "catppuccin-latte",
+    "file": "1-color-fade.webp",
+    "path": "themes/catppuccin-latte/backgrounds/1-color-fade.webp",
+    "sha": "c3bb70530328d3ed5f188e7986d53fd66423c896",
+    "version": "v4.5.0",
+    "name": "1-color-fade"
+  },
+  {
+    "theme": "ethereal",
+    "file": "1-cosmic.webp",
+    "path": "themes/ethereal/backgrounds/1-cosmic.webp",
+    "sha": "3f25e6b5bc0339c66715c3bbf35f3ce5286b8e17",
+    "version": "v4.5.0",
+    "name": "1-cosmic"
+  },
+  {
+    "theme": "ethereal",
+    "file": "2-meadow.webp",
+    "path": "themes/ethereal/backgrounds/2-meadow.webp",
+    "sha": "b6055447bec539e991d6af90ee5a2ded5a6b4bde",
+    "version": "v4.5.0",
+    "name": "2-meadow"
+  },
+  {
+    "theme": "ethereal",
+    "file": "3-roadster-starlight.webp",
+    "path": "themes/ethereal/backgrounds/3-roadster-starlight.webp",
+    "sha": "18e4e426eceb7114b5820d785902e5bea9cfb113",
+    "version": "v4.5.0",
+    "name": "3-roadster-starlight"
+  },
+  {
+    "theme": "everforest",
+    "file": "1-everforest.jpg",
+    "path": "themes/everforest/backgrounds/1-everforest.jpg",
+    "sha": "6d75259dbb82e6bd1ed4ab97ae3f5e0ea0f1b346",
+    "version": "v3.3.3",
+    "name": "1-everforest"
+  },
+  {
+    "theme": "everforest",
+    "file": "1-tree-tops.webp",
+    "path": "themes/everforest/backgrounds/1-tree-tops.webp",
+    "sha": "04e48e8a4ed6cc51a5d9dbf709c167e663ecc3a4",
+    "version": "v4.5.0",
+    "name": "1-tree-tops"
+  },
+  {
+    "theme": "flexoki-light",
+    "file": "1-orb.webp",
+    "path": "themes/flexoki-light/backgrounds/1-orb.webp",
+    "sha": "6de1da88ff1d50e075b59ccc6c3343d340884208",
+    "version": "v4.5.0",
+    "name": "1-orb"
+  },
+  {
+    "theme": "gruvbox",
+    "file": "1-the-backwater.jpg",
+    "path": "themes/gruvbox/backgrounds/1-the-backwater.jpg",
+    "sha": "c9ff53168abfb50ca01239a118f24637ff43407d",
+    "version": "v4.5.0",
+    "name": "1-the-backwater"
+  },
+  {
+    "theme": "gruvbox",
+    "file": "2-flower-basket.webp",
+    "path": "themes/gruvbox/backgrounds/2-flower-basket.webp",
+    "sha": "c8648eff63fc9b905a013c2eda05fdf4c21e3e93",
+    "version": "v4.5.0",
+    "name": "2-flower-basket"
+  },
+  {
+    "theme": "gruvbox",
+    "file": "3-village-square.jpg",
+    "path": "themes/gruvbox/backgrounds/3-village-square.jpg",
+    "sha": "0ff0160bc44d4144217d2db7ddb8a6789070252e",
+    "version": "v4.5.0",
+    "name": "3-village-square"
+  },
+  {
+    "theme": "gruvbox",
+    "file": "4-idyllic-procession.jpg",
+    "path": "themes/gruvbox/backgrounds/4-idyllic-procession.jpg",
+    "sha": "3742024aa03cc047a5771cb98f392c67c1259af5",
+    "version": "v4.5.0",
+    "name": "4-idyllic-procession"
+  },
+  {
+    "theme": "gruvbox",
+    "file": "5-leaves.jpg",
+    "path": "themes/gruvbox/backgrounds/5-leaves.jpg",
+    "sha": "fd318699368b48c20792732d30e39234bf43052e",
+    "version": "v4.5.0",
+    "name": "5-leaves"
+  },
+  {
+    "theme": "hackerman",
+    "file": "1-synth-scape.jpg",
+    "path": "themes/hackerman/backgrounds/1-synth-scape.jpg",
+    "sha": "7a36f6aabed18a4d6ad9f01fdaabd498ba868701",
+    "version": "v4.5.0",
+    "name": "1-synth-scape"
+  },
+  {
+    "theme": "hackerman",
+    "file": "2-geometric.webp",
+    "path": "themes/hackerman/backgrounds/2-geometric.webp",
+    "sha": "b112affc4798824f3f5b80dffa4b920b8182f528",
+    "version": "v4.5.0",
+    "name": "2-geometric"
+  },
+  {
+    "theme": "jade-horse",
+    "file": "01-mountain-horses.webp",
+    "path": "themes/jade-horse/backgrounds/01-mountain-horses.webp",
+    "sha": "9729bacb58bb2d93edf178194f66b1ed8e80538a",
+    "version": "v4.5.0",
+    "name": "01-mountain-horses"
+  },
+  {
+    "theme": "jade-horse",
+    "file": "02-ink-horse.webp",
+    "path": "themes/jade-horse/backgrounds/02-ink-horse.webp",
+    "sha": "381bf18d7ccb73de6a4d526d73cec714d1447390",
+    "version": "v4.5.0",
+    "name": "02-ink-horse"
+  },
+  {
+    "theme": "jade-horse",
+    "file": "03-carved-jade-horse.webp",
+    "path": "themes/jade-horse/backgrounds/03-carved-jade-horse.webp",
+    "sha": "01d0366aff02b549bb4ed97086204b9f7e8c575b",
+    "version": "v4.5.0",
+    "name": "03-carved-jade-horse"
+  },
+  {
+    "theme": "kanagawa",
+    "file": "1-kanagawa.jpg",
+    "path": "themes/kanagawa/backgrounds/1-kanagawa.jpg",
+    "sha": "197c48d59dd26420009bf6e29b94789fc2144b1b",
+    "version": "v4.5.0",
+    "name": "1-kanagawa"
+  },
+  {
+    "theme": "last-horizon",
+    "file": "1-eyes-wide.webp",
+    "path": "themes/last-horizon/backgrounds/1-eyes-wide.webp",
+    "sha": "c10c9f45bf998e4667c88eeeaa145ed4d267e212",
+    "version": "v4.5.0",
+    "name": "1-eyes-wide"
+  },
+  {
+    "theme": "last-horizon",
+    "file": "2-blink.webp",
+    "path": "themes/last-horizon/backgrounds/2-blink.webp",
+    "sha": "f2cd8cc3bcb4d8b8e2331dd2f1e3ca07c9b4a3ef",
+    "version": "v4.5.0",
+    "name": "2-blink"
+  },
+  {
+    "theme": "last-horizon",
+    "file": "3-bokeh.webp",
+    "path": "themes/last-horizon/backgrounds/3-bokeh.webp",
+    "sha": "96ca8982bd6dc492401cc698d763bd3e377a924f",
+    "version": "v4.5.0",
+    "name": "3-bokeh"
+  },
+  {
+    "theme": "last-horizon",
+    "file": "4-new-horizons.jpg",
+    "path": "themes/last-horizon/backgrounds/4-new-horizons.jpg",
+    "sha": "f3dca1eb3c2849ceec1138540479272a11620a3d",
+    "version": "v4.5.0",
+    "name": "4-new-horizons"
+  },
+  {
+    "theme": "lumon",
+    "file": "01-united-in-severance.webp",
+    "path": "themes/lumon/backgrounds/01-united-in-severance.webp",
+    "sha": "03bf78538b87de652a47f4bfd233a9bf4fb498a2",
+    "version": "v4.5.0",
+    "name": "01-united-in-severance"
+  },
+  {
+    "theme": "lumon",
+    "file": "02-opinions-equally.webp",
+    "path": "themes/lumon/backgrounds/02-opinions-equally.webp",
+    "sha": "583cd279e83063b1ffdb66f64c15e5a73ee93fdd",
+    "version": "v4.5.0",
+    "name": "02-opinions-equally"
+  },
+  {
+    "theme": "lupine",
+    "file": "01-cherry-blossom-bokeh.webp",
+    "path": "themes/lupine/backgrounds/01-cherry-blossom-bokeh.webp",
+    "sha": "fb0c10880cf7568d8329f0cf3336ff317e5f1d01",
+    "version": "v4.5.0",
+    "name": "01-cherry-blossom-bokeh"
+  },
+  {
+    "theme": "lupine",
+    "file": "02-cherry-blossom-white.webp",
+    "path": "themes/lupine/backgrounds/02-cherry-blossom-white.webp",
+    "sha": "a3c0c665d24bd32ea3e824cbd6ac07acae30932c",
+    "version": "v4.5.0",
+    "name": "02-cherry-blossom-white"
+  },
+  {
+    "theme": "lupine",
+    "file": "03-pastel-clouds.webp",
+    "path": "themes/lupine/backgrounds/03-pastel-clouds.webp",
+    "sha": "ebf45807e0f08807bff94f7c4e8b84f834250f03",
+    "version": "v4.5.0",
+    "name": "03-pastel-clouds"
+  },
+  {
+    "theme": "lupine",
+    "file": "04-elegant-blue-wave.webp",
+    "path": "themes/lupine/backgrounds/04-elegant-blue-wave.webp",
+    "sha": "b2ea59ba7ecd7aab2d3bcbdd37b95d63a5a1efbf",
+    "version": "v4.5.0",
+    "name": "04-elegant-blue-wave"
+  },
+  {
+    "theme": "lupine",
+    "file": "05-abstract-wave.webp",
+    "path": "themes/lupine/backgrounds/05-abstract-wave.webp",
+    "sha": "ae84bffcf6a0ce996ba35db4edb4f8d59374dccc",
+    "version": "v4.5.0",
+    "name": "05-abstract-wave"
+  },
+  {
+    "theme": "matte-black",
+    "file": "0-ship-at-sea.jpg",
+    "path": "themes/matte-black/backgrounds/0-ship-at-sea.jpg",
+    "sha": "4375ee2bdd039723d74994503700053114641b86",
+    "version": "v4.5.0",
+    "name": "0-ship-at-sea"
+  },
+  {
+    "theme": "matte-black",
+    "file": "1-dark-waters.webp",
+    "path": "themes/matte-black/backgrounds/1-dark-waters.webp",
+    "sha": "9f381e7dfd9e9c416c2ce5c31ccf5cbd84726f81",
+    "version": "v4.5.0",
+    "name": "1-dark-waters"
+  },
+  {
+    "theme": "matte-black",
+    "file": "2-dot-hands.webp",
+    "path": "themes/matte-black/backgrounds/2-dot-hands.webp",
+    "sha": "173269661a0cef4c8b01382cb9d655ed390181cf",
+    "version": "v4.5.0",
+    "name": "2-dot-hands"
+  },
+  {
+    "theme": "miasma",
+    "file": "01-nature-of-fear.webp",
+    "path": "themes/miasma/backgrounds/01-nature-of-fear.webp",
+    "sha": "a2da4cbbfeac558ffaee556bef5de9139594b175",
+    "version": "v4.5.0",
+    "name": "01-nature-of-fear"
+  },
+  {
+    "theme": "miasma",
+    "file": "02-crowned.webp",
+    "path": "themes/miasma/backgrounds/02-crowned.webp",
+    "sha": "7d59677b7e53dfea64b0c108bb0677f45b151229",
+    "version": "v4.5.0",
+    "name": "02-crowned"
+  },
+  {
+    "theme": "nord",
+    "file": "0-black-moon.jpg",
+    "path": "themes/nord/backgrounds/0-black-moon.jpg",
+    "sha": "55df377484f1c5aaa0a376026f21720c015d560e",
+    "version": "v4.5.0",
+    "name": "0-black-moon"
+  },
+  {
+    "theme": "nord",
+    "file": "1-city-view.webp",
+    "path": "themes/nord/backgrounds/1-city-view.webp",
+    "sha": "0dbc4b9e1e43a0d539f0a2742eb0a6f435d5257f",
+    "version": "v4.5.0",
+    "name": "1-city-view"
+  },
+  {
+    "theme": "nord",
+    "file": "2-night-hawks.webp",
+    "path": "themes/nord/backgrounds/2-night-hawks.webp",
+    "sha": "f8bbcb4cdde655b118f35da224376cf88e8e35b8",
+    "version": "v4.5.0",
+    "name": "2-night-hawks"
+  },
+  {
+    "theme": "osaka-jade",
+    "file": "1-glowing-city.webp",
+    "path": "themes/osaka-jade/backgrounds/1-glowing-city.webp",
+    "sha": "1192298433645b2b6c336daf1f770e37d1073af9",
+    "version": "v4.5.0-rc1",
+    "name": "1-glowing-city"
+  },
+  {
+    "theme": "osaka-jade",
+    "file": "2-osaka-jade-bg.jpg",
+    "path": "themes/osaka-jade/backgrounds/2-osaka-jade-bg.jpg",
+    "sha": "9b979561054502652702c7f10f5ef6e5541e7947",
+    "version": "v3.3.3",
+    "name": "2-osaka-jade-bg"
+  },
+  {
+    "theme": "osaka-jade",
+    "file": "2-shaded-entrance.webp",
+    "path": "themes/osaka-jade/backgrounds/2-shaded-entrance.webp",
+    "sha": "f7ce00110aaa66706a4dfda7c132e45ff7ff6053",
+    "version": "v4.5.0-rc1",
+    "name": "2-shaded-entrance"
+  },
+  {
+    "theme": "osaka-jade",
+    "file": "3-mountain-moon.webp",
+    "path": "themes/osaka-jade/backgrounds/3-mountain-moon.webp",
+    "sha": "65490f2e0dad182801bd171d595bbd80a4be00aa",
+    "version": "v4.5.0-rc1",
+    "name": "3-mountain-moon"
+  },
+  {
+    "theme": "osaka-jade",
+    "file": "3-osaka-jade-bg.jpg",
+    "path": "themes/osaka-jade/backgrounds/3-osaka-jade-bg.jpg",
+    "sha": "729ccae481d72fc130405bc2dcfad50f5b57ca64",
+    "version": "v3.3.3",
+    "name": "3-osaka-jade-bg"
+  },
+  {
+    "theme": "retro-82",
+    "file": "1-in-the-groove.webp",
+    "path": "themes/retro-82/backgrounds/1-in-the-groove.webp",
+    "sha": "fb9802c3ccb5980523c96269c30718c8d342dff0",
+    "version": "v4.5.0",
+    "name": "1-in-the-groove"
+  },
+  {
+    "theme": "retro-82",
+    "file": "2-dusk-guardian.webp",
+    "path": "themes/retro-82/backgrounds/2-dusk-guardian.webp",
+    "sha": "b505cc6df2ad33222d56f1ec42aa395fa7ad63c8",
+    "version": "v4.5.0",
+    "name": "2-dusk-guardian"
+  },
+  {
+    "theme": "retro-82",
+    "file": "3-glassy-lines.webp",
+    "path": "themes/retro-82/backgrounds/3-glassy-lines.webp",
+    "sha": "908427304da3837fb954b4b0d3d30ad14db02cdb",
+    "version": "v4.5.0",
+    "name": "3-glassy-lines"
+  },
+  {
+    "theme": "retro-82",
+    "file": "4-gateway.webp",
+    "path": "themes/retro-82/backgrounds/4-gateway.webp",
+    "sha": "a02ff0ebcb49f883e3c1afafbe47ba088757f310",
+    "version": "v4.5.0",
+    "name": "4-gateway"
+  },
+  {
+    "theme": "retro-82",
+    "file": "5-zen-boat.webp",
+    "path": "themes/retro-82/backgrounds/5-zen-boat.webp",
+    "sha": "0c79b1936a760e60752f3aa00dd486fd519a618d",
+    "version": "v4.5.0",
+    "name": "5-zen-boat"
+  },
+  {
+    "theme": "retro-82",
+    "file": "6-abstract-pyramids.webp",
+    "path": "themes/retro-82/backgrounds/6-abstract-pyramids.webp",
+    "sha": "d961a5dacedb2795d6b8f2fa546a8ec4e6ed15a6",
+    "version": "v4.5.0",
+    "name": "6-abstract-pyramids"
+  },
+  {
+    "theme": "retro-82",
+    "file": "7-the-journey.webp",
+    "path": "themes/retro-82/backgrounds/7-the-journey.webp",
+    "sha": "4d56aecf8aebd2c70ea417608c28165b67103a11",
+    "version": "v4.5.0",
+    "name": "7-the-journey"
+  },
+  {
+    "theme": "retro-82",
+    "file": "8-glitter-glass.webp",
+    "path": "themes/retro-82/backgrounds/8-glitter-glass.webp",
+    "sha": "7cb9e9b82878c6e8d0f1e424b442c7210fdcb314",
+    "version": "v4.5.0",
+    "name": "8-glitter-glass"
+  },
+  {
+    "theme": "ristretto",
+    "file": "0-launch.webp",
+    "path": "themes/ristretto/backgrounds/0-launch.webp",
+    "sha": "f3930944e5f08be9d33cbac7ace79b07ee31150e",
+    "version": "v4.5.0",
+    "name": "0-launch"
+  },
+  {
+    "theme": "ristretto",
+    "file": "1-color-curves.webp",
+    "path": "themes/ristretto/backgrounds/1-color-curves.webp",
+    "sha": "ed4920e5a025165e1a1f11ec6859bf1f5a8b4d17",
+    "version": "v4.5.0",
+    "name": "1-color-curves"
+  },
+  {
+    "theme": "ristretto",
+    "file": "1-ristretto.jpg",
+    "path": "themes/ristretto/backgrounds/1-ristretto.jpg",
+    "sha": "7618e1b531c2f03eb05fc212435676f7d7ea9551",
+    "version": "v3.3.3",
+    "name": "1-ristretto"
+  },
+  {
+    "theme": "ristretto",
+    "file": "2-coffee-beans.jpg",
+    "path": "themes/ristretto/backgrounds/2-coffee-beans.jpg",
+    "sha": "3a879bff48b1a5828797f206eadece8de7102e55",
+    "version": "v4.5.0",
+    "name": "2-coffee-beans"
+  },
+  {
+    "theme": "ristretto",
+    "file": "3-industrial-moon.webp",
+    "path": "themes/ristretto/backgrounds/3-industrial-moon.webp",
+    "sha": "f668555de6ce56459edc0499b7e08640417cce68",
+    "version": "v4.5.0",
+    "name": "3-industrial-moon"
+  },
+  {
+    "theme": "ristretto",
+    "file": "3-ristretto.jpg",
+    "path": "themes/ristretto/backgrounds/3-ristretto.jpg",
+    "sha": "385b01d927968019d7e870d11f10a379a96fd599",
+    "version": "v3.3.3",
+    "name": "3-ristretto"
+  },
+  {
+    "theme": "rose-pine",
+    "file": "1-funky-shapes.webp",
+    "path": "themes/rose-pine/backgrounds/1-funky-shapes.webp",
+    "sha": "3b6f58cbf875df983151ef4eaa3b3c4b1a41d919",
+    "version": "v4.5.0",
+    "name": "1-funky-shapes"
+  },
+  {
+    "theme": "rose-pine",
+    "file": "1-rose-pine.jpg",
+    "path": "themes/rose-pine/backgrounds/1-rose-pine.jpg",
+    "sha": "adfe24286b17ce87b5fa183d71af4aec7d4dd8f9",
+    "version": "v3.3.3",
+    "name": "1-rose-pine"
+  },
+  {
+    "theme": "rose-pine",
+    "file": "2-dot-map.webp",
+    "path": "themes/rose-pine/backgrounds/2-dot-map.webp",
+    "sha": "eec20e14a77432ebdff2aebcbb01309ef8bbe759",
+    "version": "v4.5.0",
+    "name": "2-dot-map"
+  },
+  {
+    "theme": "rose-pine",
+    "file": "2-wave-light.png",
+    "path": "themes/rose-pine/backgrounds/2-wave-light.png",
+    "sha": "53e136c533535cfff6b3ba15dec790259bae1d3f",
+    "version": "v3.3.3",
+    "name": "2-wave-light"
+  },
+  {
+    "theme": "solitude",
+    "file": "1-on-pole.webp",
+    "path": "themes/solitude/backgrounds/1-on-pole.webp",
+    "sha": "6c9b09da269bb28702bbc6f2c98cc83f9baf24ef",
+    "version": "v4.5.0",
+    "name": "1-on-pole"
+  },
+  {
+    "theme": "solitude",
+    "file": "2-wreakage.webp",
+    "path": "themes/solitude/backgrounds/2-wreakage.webp",
+    "sha": "a64cc295b3eb7a3cc7c8a8bea99a7f679728636d",
+    "version": "v4.5.0",
+    "name": "2-wreakage"
+  },
+  {
+    "theme": "solitude",
+    "file": "3-climb.jpg",
+    "path": "themes/solitude/backgrounds/3-climb.jpg",
+    "sha": "678e4e690f353156a91d0c37a310c4c574b59d67",
+    "version": "v4.5.0",
+    "name": "3-climb"
+  },
+  {
+    "theme": "solitude",
+    "file": "4-ether.webp",
+    "path": "themes/solitude/backgrounds/4-ether.webp",
+    "sha": "4cfc3b282d978a8682d0609bd7eb107bfc55d057",
+    "version": "v4.5.0",
+    "name": "4-ether"
+  },
+  {
+    "theme": "solitude",
+    "file": "5-eyed.jpg",
+    "path": "themes/solitude/backgrounds/5-eyed.jpg",
+    "sha": "b8bd7be066cf6ecdff0a3b833bc6fccae7b8beab",
+    "version": "v4.5.0",
+    "name": "5-eyed"
+  },
+  {
+    "theme": "starship",
+    "file": "1-starbase.webp",
+    "path": "themes/starship/backgrounds/1-starbase.webp",
+    "sha": "c016661ec1eb3d44c946cdf08fecd2f082818950",
+    "version": "v4.5.0",
+    "name": "1-starbase"
+  },
+  {
+    "theme": "starship",
+    "file": "2-flight14-dawn.webp",
+    "path": "themes/starship/backgrounds/2-flight14-dawn.webp",
+    "sha": "0a2dfa2d936462b1d8d42fbcd3465520d81cdc91",
+    "version": "v4.5.0",
+    "name": "2-flight14-dawn"
+  },
+  {
+    "theme": "starship",
+    "file": "3-engine-cluster.webp",
+    "path": "themes/starship/backgrounds/3-engine-cluster.webp",
+    "sha": "e14b6aa9c11de7d99c3bbb9b7a03e5a919087c58",
+    "version": "v4.5.0",
+    "name": "3-engine-cluster"
+  },
+  {
+    "theme": "starship",
+    "file": "4-morning-pad.webp",
+    "path": "themes/starship/backgrounds/4-morning-pad.webp",
+    "sha": "baacd00d440c4a2feda6f5a8be57e320848de315",
+    "version": "v4.5.0",
+    "name": "4-morning-pad"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "0-liftoff.webp",
+    "path": "themes/tokyo-night/backgrounds/0-liftoff.webp",
+    "sha": "08c89be3e1370162a041fd9d6cd204c0bc4b90fd",
+    "version": "v4.5.0",
+    "name": "0-liftoff"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "0-winding-road.jpg",
+    "path": "themes/tokyo-night/backgrounds/0-winding-road.jpg",
+    "sha": "f1a1287ba12a088e84a3b9a1c487ae81ade8020d",
+    "version": "v4.0.6",
+    "name": "0-winding-road"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "1-quattro.jpg",
+    "path": "themes/tokyo-night/backgrounds/1-quattro.jpg",
+    "sha": "150ebab5bf8272fc04ba7d031fe6c337f654e66d",
+    "version": "v4.0.6",
+    "name": "1-quattro"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "1-winding-road.webp",
+    "path": "themes/tokyo-night/backgrounds/1-winding-road.webp",
+    "sha": "2f1f8d539f9b5fb1cb170e0f154386cdc730dc58",
+    "version": "v4.5.0",
+    "name": "1-winding-road"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "2-pawel-czerwinski.jpg",
+    "path": "themes/tokyo-night/backgrounds/2-pawel-czerwinski.jpg",
+    "sha": "2767138215896c8c735e3ea2007a5578ba4e2e8e",
+    "version": "v4.0.0-beta3",
+    "name": "2-pawel-czerwinski"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "2-quattro.webp",
+    "path": "themes/tokyo-night/backgrounds/2-quattro.webp",
+    "sha": "af001763e71cbe30c25f7057dc075fccc8687a68",
+    "version": "v4.5.0",
+    "name": "2-quattro"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "3-milad-fakurian.jpg",
+    "path": "themes/tokyo-night/backgrounds/3-milad-fakurian.jpg",
+    "sha": "b9663ff640b61daad9ac6c017c229a41d46129d8",
+    "version": "v4.0.0-beta3",
+    "name": "3-milad-fakurian"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "3-sunset-lake.png",
+    "path": "themes/tokyo-night/backgrounds/3-sunset-lake.png",
+    "sha": "d80672889f55b8d0a5aae1298c13894d3f46fa0e",
+    "version": "v4.0.6",
+    "name": "3-sunset-lake"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "3-swirl-buck.webp",
+    "path": "themes/tokyo-night/backgrounds/3-swirl-buck.webp",
+    "sha": "ba6f8922e98a1581c316b253985ae00e282c4745",
+    "version": "v4.5.0",
+    "name": "3-swirl-buck"
+  },
+  {
+    "theme": "tokyo-night",
+    "file": "4-sunset-lake.webp",
+    "path": "themes/tokyo-night/backgrounds/4-sunset-lake.webp",
+    "sha": "159921971a8571c491be7cc9bab0df74ec1d04ed",
+    "version": "v4.5.0",
+    "name": "4-sunset-lake"
+  },
+  {
+    "theme": "vantablack",
+    "file": "1-twisted-stairs.webp",
+    "path": "themes/vantablack/backgrounds/1-twisted-stairs.webp",
+    "sha": "b6a773ea600e5f71fea050f2c0a92d7951db9ea3",
+    "version": "v4.5.0",
+    "name": "1-twisted-stairs"
+  },
+  {
+    "theme": "vantablack",
+    "file": "2-layers-deep.webp",
+    "path": "themes/vantablack/backgrounds/2-layers-deep.webp",
+    "sha": "c31e132f1f8b5b22d883a2601af637fbde879593",
+    "version": "v4.5.0",
+    "name": "2-layers-deep"
+  },
+  {
+    "theme": "vantablack",
+    "file": "3-layers-stacked.webp",
+    "path": "themes/vantablack/backgrounds/3-layers-stacked.webp",
+    "sha": "8eb68a7926e84838c6382968e55aaa1afcbf2971",
+    "version": "v4.5.0",
+    "name": "3-layers-stacked"
+  },
+  {
+    "theme": "white",
+    "file": "1-white.webp",
+    "path": "themes/white/backgrounds/1-white.webp",
+    "sha": "706f8cb472158e51997c797f23f892144cf10ad0",
+    "version": "v4.5.0",
+    "name": "1-white"
+  },
+  {
+    "theme": "white",
+    "file": "2-white.webp",
+    "path": "themes/white/backgrounds/2-white.webp",
+    "sha": "9471bcb2b554023654a761801ecd48f1427ac0a4",
+    "version": "v4.5.0",
+    "name": "2-white"
+  },
+  {
+    "theme": "white",
+    "file": "3-white.webp",
+    "path": "themes/white/backgrounds/3-white.webp",
+    "sha": "9e1711fb66be5277c9fdff971a16dea83257a2b8",
+    "version": "v4.5.0",
+    "name": "3-white"
+  }
+]

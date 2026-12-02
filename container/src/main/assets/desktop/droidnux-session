@@ -39,9 +39,12 @@ if [ "$(id -u)" = 0 ] && [ "$1" != --in-dbus ]; then
         home=$(getent passwd "$user" | cut -d: -f6)
         # The settings of the desktop that ran as root, once.
         for f in .config .local .mozilla .thunderbird .ssh .gtkrc-2.0 .vscode; do
-            [ -e "/root/$f" ] && cp -a "/root/$f" "$home/"
+            [ -e "/root/$f" ] && cp -an "/root/$f" "$home/"
         done
         [ -e "$home/.local" ] && chown -R "$user:" "$home/.local"
+        for f in .config .cache/wal; do
+            [ -e "$home/$f" ] && chown -R "$user:" "$home/$f"
+        done
         grep -rlI --exclude-dir=mozilla -e /root/ -e file:///root "$home/.config" "$home/.local/share/user-places.xbel" 2> /dev/null |
             xargs -r sed -i "s|file:///root\b|file://$home|g; s|=/root/|=$home/|g; s|\"/root/|\"$home/|g"
     fi
@@ -137,6 +140,10 @@ if [ "$1" != --in-dbus ]; then
     export SHELL=/bin/bash
     # Debian's games (/usr/games), on a user's PATH after a login; none happens here.
     export PATH=$PATH:/usr/local/games:/usr/games
+    # The Starship prompt installed at setup; .bashrc starts it once.
+    if [ -x /usr/local/bin/starship ] && ! grep -qs 'starship init bash' "$HOME/.bashrc" 2> /dev/null; then
+        printf '\n# DroidNux: Starship prompt\nif [ -x /usr/local/bin/starship ]; then\n    eval "$(/usr/local/bin/starship init bash)"\nfi\n' >> "$HOME/.bashrc"
+    fi
     export XDG_CONFIG_DIRS=@PLASMA_DEFAULTS@:/etc/xdg
     # Android's SELinux denies reopening a memfd through /proc/self/fd,
     # so Firefox's parent process falls back to unsealed shm_open while
@@ -331,6 +338,18 @@ fi
 ! command -v flatpak > /dev/null ||
     flatpak override --user --filesystem=home --filesystem=/sdcard --filesystem=/mnt/media_rw &
 LAUNCH_AFTER=plasmashell
+# The app writes colours, wallpaper and Konsole scheme into the user's home, then
+# starts a hidden launcher that runs droidnux-theme; one selected before the
+# first start is applied here once plasmashell is up.
+THEME_STATE="$HOME/.local/share/droidnux/theme-pending"
+(until pgrep -x "$LAUNCH_AFTER" > /dev/null; do sleep 0.2; done; sleep 1
+# Panel 50 and fonts 11/9 for every start, with or without a wallpaper.
+@THEME_SCRIPT@ defaults > /dev/null 2>&1
+if [ -f "$THEME_STATE" ]; then
+    mode=$(cat "$THEME_STATE" 2> /dev/null) || mode=apply
+    case "$mode" in apply|reset) @THEME_SCRIPT@ "$mode" > /dev/null 2>&1 ;; esac
+    rm -f "$THEME_STATE"
+fi) &
 # Apps the app starts (its app list, Android shortcuts), by desktop id: they
 # must run in this session, which a separate runtime would leave when it exits.
 rm -f @LAUNCH_FIFO@ && mkfifo -m 600 @LAUNCH_FIFO@

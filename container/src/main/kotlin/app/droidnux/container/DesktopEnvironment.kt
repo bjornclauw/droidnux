@@ -95,6 +95,13 @@ object DesktopEnvironment {
     private const val WALLPAPER_SCRIPT = "$GUEST_LIB_DIR/droidnux-wallpaper"
     private const val WALLPAPER_FILE = "/tmp/.droidnux-wallpaper"
 
+    /** Applies the colours, wallpaper, panel height, fonts and Konsole theme in a running session. */
+    private const val THEME_SCRIPT = "$GUEST_LIB_DIR/droidnux-theme"
+
+    /** The hidden launcher that runs [THEME_SCRIPT] in the user's session, once. */
+    private const val THEME_DESKTOP_FILE = "/usr/local/share/applications/droidnux-theme.desktop"
+    const val THEME_DESKTOP_ID = "droidnux-theme"
+
     /** The mouse's settings the app applies, written by KWin (guest/plasma, KWin patch 0003). */
     private const val POINTER_FILE = "/tmp/.droidnux-pointer"
 
@@ -193,6 +200,8 @@ object DesktopEnvironment {
         "librsvg2-common",
         // H.264 and AAC for Firefox: its bundled decoders cover only VP8/VP9/AV1/Opus/Vorbis.
         "libavcodec61",
+        // The prompt and its Nerd Font at setup; fontconfig refreshes the cache.
+        "curl", "fontconfig",
         // Sound, played by the app (PIPEWIRE_CONF); PulseAudio and ALSA clients too.
         "pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber",
     )
@@ -235,6 +244,21 @@ object DesktopEnvironment {
         if apt-cache show firefox-esr-l10n-$language > /dev/null 2>&1; then l10n=firefox-esr-l10n-$language; fi
         apt-get install -y --no-install-recommends $packages ${'$'}l10n
         apt-get clean
+        # Starship and the Nerd Font its prompt draws. A failed download only
+        # costs the prompt: the desktop install goes on.
+        if ! command -v starship > /dev/null 2>&1; then
+            curl -fsSL https://github.com/starship/starship/releases/download/v1.27.0/starship-aarch64-unknown-linux-musl.tar.gz |
+                tar -xz -C /usr/local/bin starship || echo "starship: download failed"
+        fi
+        if [ ! -d /usr/share/fonts/truetype/JetBrainsMonoNerd ]; then
+            mkdir -p /usr/share/fonts/truetype/JetBrainsMonoNerd
+            if curl -fsSL https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/JetBrainsMono/Ligatures/JetBrainsMonoNerdFont-Regular.ttf \
+                -o /usr/share/fonts/truetype/JetBrainsMonoNerd/JetBrainsMonoNerdFont-Regular.ttf; then
+                fc-cache -f > /dev/null 2>&1 || true
+            else
+                echo "font: download failed"
+            fi
+        fi
         mkdir -p /${PACKAGES_MARKER.substringBeforeLast('/')}
         echo '$packages' > /$PACKAGES_MARKER
         echo DROIDNUX_INSTALL_OK
@@ -422,6 +446,23 @@ object DesktopEnvironment {
     /** Plasma's wallpaper as the last session copied it, for the home screen; it may be missing. */
     fun wallpaperFile(rootfs: File): File = File(rootfs, WALLPAPER_FILE.removePrefix("/"))
 
+    /** The DroidNux default wallpaper (Plasma's Next package), for the reset preview. */
+    fun defaultWallpaperFile(rootfs: File): File =
+        File(rootfs, "usr/share/wallpapers/Next/contents/images/3840x2160.png")
+
+    /** The home of the desktop user ([user] empty: the default one). */
+    fun userHome(rootfs: File, user: String): File =
+        File(rootfs, "home/${user.ifEmpty { DESKTOP_USER }}")
+
+    /** Writes [relativePath] in the desktop user's home, never through a link out of the rootfs. */
+    fun writeUserFile(rootfs: File, user: String, relativePath: String, content: ByteArray, mode: Int = 0x1A4) {
+        require(relativePath.isNotBlank() && !relativePath.startsWith("/") && ".." !in relativePath.split('/')) {
+            "bad user file path"
+        }
+        val home = File(rootfs, "home/${user.ifEmpty { DESKTOP_USER }}")
+        writeFile(rootfs, "/${home.relativeTo(rootfs).invariantSeparatorsPath}/$relativePath", content, mode)
+    }
+
     /**
      * The mouse's settings from Plasma that the app applies: "leftHanded" (true or false) and
      * "pointerAcceleration" (-1 to 1, libinput's speed), one "name=value" a line. KWin renames it
@@ -541,6 +582,8 @@ object DesktopEnvironment {
         "droidnux-documents" to DOCUMENTS_SCRIPT,
         "droidnux-flatpak-gl" to FLATPAK_GL_SCRIPT,
         "droidnux-wallpaper" to WALLPAPER_SCRIPT,
+        "droidnux-theme" to THEME_SCRIPT,
+        "droidnux-theme.desktop" to THEME_DESKTOP_FILE,
         "system-bus.conf" to SYSTEM_BUS_CONF,
         // Plasma's brightness slider: powerdevil's helper writes [backlightDevice].
         "backlighthelper.service" to "$SYSTEM_SERVICES_DIR/$BACKLIGHT_HELPER.service",
@@ -609,6 +652,7 @@ object DesktopEnvironment {
         "SYSTEM_BUS_CONF" to SYSTEM_BUS_CONF,
         "SYSTEM_BUS_SOCKET" to SYSTEM_BUS_SOCKET,
         "SYSTEM_SERVICES_DIR" to SYSTEM_SERVICES_DIR,
+        "THEME_SCRIPT" to THEME_SCRIPT,
         "UPOWER_SCRIPT" to UPOWER_SCRIPT,
         "WALLET_MOVED_MARKER" to WALLET_MOVED_MARKER,
         "WALLET_SCRIPT" to WALLET_SCRIPT,

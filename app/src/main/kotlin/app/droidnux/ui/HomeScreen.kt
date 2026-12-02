@@ -237,6 +237,7 @@ private enum class Tab(val label: Int, val icon: ImageVector, val selectedIcon: 
 /** The Settings tab's pages, in their groups. */
 private enum class Category(val title: Int, val icon: ImageVector, val group: Int) {
     DESKTOP(R.string.settings_desktop, Icons.Desktop, R.string.settings_group_desktop),
+    WALLPAPERS(R.string.settings_wallpapers, Icons.Wallpaper, R.string.settings_group_desktop),
     STATS(R.string.settings_stats, Icons.Stats, R.string.settings_group_desktop),
     ACCOUNT(R.string.settings_account, Icons.User, R.string.settings_group_desktop),
     APP(R.string.settings_app, Icons.Apps, R.string.settings_group_system),
@@ -1331,6 +1332,9 @@ private fun SettingsTab(
                 ).joinToString(", ").ifEmpty { stringResource(R.string.settings_menu_none) }
             }
             Category.STATS -> stringResource(if (settings.stats) settings.statsStyle.label else R.string.stats_off)
+            Category.WALLPAPERS -> settings.wallpaper.substringBefore('/').ifEmpty {
+                stringResource(R.string.wallpaper_default)
+            }
             Category.ACCOUNT -> settings.user
             Category.COMPONENTS -> stringResource(if (updates) R.string.settings_components_update else R.string.settings_components_ok)
             Category.ANDROID -> stringResource(R.string.settings_android_text)
@@ -1342,6 +1346,7 @@ private fun SettingsTab(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (it) {
                 Category.DESKTOP -> DesktopPage(settings, screen, external, ::save)
+                Category.WALLPAPERS -> WallpaperSettingsPage(settings, ::save, viewModel)
                 Category.APP -> AppPage(settings, external, ::save)
                 Category.STATS -> StatsPage(settings, screen, viewModel.wallpaperFile, ::save)
                 Category.ACCOUNT -> AccountPage(settings, ::save)
@@ -1369,21 +1374,31 @@ private fun SettingsTab(
             },
             label = "category",
         ) { page ->
-            ReachPage(
-                padding = padding,
-            ) {
-                if (page == null) {
-                    Text(
-                        stringResource(R.string.tab_settings), fontSize = 24.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                    CategoryGroups(categories, selected = null, updates = updates, summary = summary) { onCategory(it) }
-                } else {
+            if (page == Category.WALLPAPERS) {
+                Column(Modifier.fillMaxSize().padding(padding)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = { onCategory(null) }, shape = ControlShape) { Icon(Icons.Back, stringResource(R.string.action_back)) }
                         Text(stringResource(page.title), fontSize = 22.sp, fontWeight = FontWeight.Medium)
                     }
-                    pageContent(page)
+                    WallpaperSettingsPage(settings, ::save, viewModel, Modifier.weight(1f))
+                }
+            } else {
+                ReachPage(
+                    padding = padding,
+                ) {
+                    if (page == null) {
+                        Text(
+                            stringResource(R.string.tab_settings), fontSize = 24.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                        CategoryGroups(categories, selected = null, updates = updates, summary = summary) { onCategory(it) }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalIconButton(onClick = { onCategory(null) }, shape = ControlShape) { Icon(Icons.Back, stringResource(R.string.action_back)) }
+                            Text(stringResource(page.title), fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                        }
+                        pageContent(page)
+                    }
                 }
             }
         }
@@ -1418,14 +1433,27 @@ private fun SettingsTab(
                 label = "page",
                 modifier = Modifier.weight(1f),
             ) { page ->
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(stringResource(page.title), fontSize = if (isShort()) 22.sp else 28.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
-                    // In a narrow pane the rows' buttons go under their text.
-                    CompositionLocalProvider(LocalNarrowPane provides (pageWidth < 360.dp)) {
-                        Box(Modifier.widthIn(max = 720.dp)) { pageContent(page) }
+                if (page == Category.WALLPAPERS) {
+                    Column(
+                        Modifier.fillMaxSize().padding(top = top, bottom = bottom),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            stringResource(page.title), fontSize = if (isShort()) 22.sp else 28.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp),
+                        )
+                        WallpaperSettingsPage(settings, ::save, viewModel, Modifier.weight(1f))
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(stringResource(page.title), fontSize = if (isShort()) 22.sp else 28.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+                        // In a narrow pane the rows' buttons go under their text.
+                        CompositionLocalProvider(LocalNarrowPane provides (pageWidth < 360.dp)) {
+                            Box(Modifier.widthIn(max = 720.dp)) { pageContent(page) }
+                        }
                     }
                 }
             }
@@ -2023,6 +2051,20 @@ private fun InfoPage() {
     }
     InfoRow(stringResource(R.string.info_license)) { value("GPL-3.0") }
     PageSection(R.string.info_other_projects)
+    InfoRow(
+        "Material Color Utilities",
+        onClick = { uri.openUri("https://github.com/material-foundation/material-color-utilities") },
+    ) {
+        if (!isCompact()) value("Apache-2.0")
+        open()
+    }
+    InfoRow(
+        "KDE Material You Colors",
+        onClick = { uri.openUri("https://github.com/luisbocanegra/kde-material-you-colors") },
+    ) {
+        if (!isCompact()) value("GPL-3.0")
+        open()
+    }
     InfoRow(
         "MoonVibe",
         image = painterResource(R.drawable.moonvibe),

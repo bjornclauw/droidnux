@@ -22,8 +22,10 @@ import app.droidnux.container.Distro
 import app.droidnux.container.InstallProgress
 import app.droidnux.container.InstallException
 import app.droidnux.desktop.DesktopSessionService
+import app.droidnux.desktop.DesktopSettings
 import app.droidnux.desktop.SessionKill
 import app.droidnux.desktop.SessionPause
+import app.droidnux.desktop.WallpaperTheme
 import app.droidnux.display.DisplayCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -216,10 +218,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val shotDownloads = kotlinx.coroutines.sync.Semaphore(3)
 
+    private val omarchyBitmaps = object : android.util.LruCache<String, Bitmap>(STORE_BITMAPS_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+    private val omarchyDownloads = kotlinx.coroutines.sync.Semaphore(3)
+
     private val rootfs get() = container.installer.rootfsDir(_state.value.distro)
 
     /** Plasma's wallpaper, which the home screen shows (DesktopEnvironment.wallpaperFile). */
     val wallpaperFile: File get() = DesktopEnvironment.wallpaperFile(rootfs)
+
+    /** The wallpaper reset returns to, shown when no Omarchy background is selected. */
+    val defaultWallpaperFile: File get() = DesktopEnvironment.defaultWallpaperFile(rootfs)
 
     init {
         viewModelScope.launch {
@@ -808,6 +818,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return bitmap
     }
 
+    /**
+     * An Omarchy background, downloaded if needed and scaled down to about [width] pixels.
+     * The full file stays in the app's files for the apply; this only decodes a preview.
+     */
+    suspend fun omarchyImage(background: OmarchyBackground, width: Int): Bitmap? {
+        val key = "${background.key}@$width"
+        omarchyBitmaps.get(key)?.let { return it }
+        val file = omarchyDownloads.withPermit {
+            runCatching { OmarchyCatalog.image(getApplication(), background) }.getOrNull()
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= width) sample *= 2
+        val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        omarchyBitmaps.put(key, bitmap)
+        return bitmap
+    }
+
     private fun readLines(file: File): List<String> =
         runCatching { file.readLines().map { it.trim() }.filter { it.isNotEmpty() } }.getOrDefault(emptyList())
 
@@ -884,6 +913,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         apps: List<String> = _state.value.setup?.apps.orEmpty(),
         reinstall: Boolean = false,
         keepHome: Boolean = false,
+        wallpaper: String? = null,
     ) {
         if (setupJob?.isActive == true) return
         setupJob = viewModelScope.launch {
@@ -911,6 +941,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             ?.let { setHomeApps(_state.value.homeApps + it) }
                     }
                 }
+                // The wallpaper picked before the desktop existed: files now, the session applies them when it starts.
+                if (!wallpaper.isNullOrEmpty()) {
+                    runCatching {
+                        val background = withContext(Dispatchers.IO) {
+                            OmarchyCatalog.load(getApplication()).getOrThrow().firstOrNull { it.key == wallpaper }
+                        } ?: error("wallpaper not found")
+                        applyWallpaperNow(background).getOrThrow()
+                    }.onFailure { error ->
+                        _state.update { it.copy(desktopLog = it.desktopLog + "\n" + "wallpaper: ${error.message}") }
+                    }
+                }
                 _state.update { it.copy(setup = SetupState(SetupStep.APPS, done = true, apps = apps)) }
             } catch (e: CancellationException) {
                 _state.update { it.copy(setup = null) }
@@ -929,6 +970,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun finishSetup() {
         _state.update { it.copy(setup = null) }
         loadApps()
+    }
+
+    /** Applies [background] to the running desktop (or to the next start), then remembers it. */
+    suspend fun applyWallpaper(background: OmarchyBackground): Result<Unit> =
+        withContext(Dispatchers.IO) { applyWallpaperNow(background) }
+
+    /** Goes back to Breeze Dark and the DroidNux default wallpaper. */
+    suspend fun resetWallpaper(): Result<Unit> = withContext(Dispatchers.IO) {
+        val user = DesktopSettings.load(getApplication()).user
+        WallpaperTheme.reset(getApplication(), rootfs, user).onSuccess {
+            DesktopSettings.update(getApplication()) { it.copy(wallpaper = "") }
+        }
+    }
+
+    private suspend fun applyWallpaperNow(background: OmarchyBackground): Result<Unit> {
+        val user = DesktopSettings.load(getApplication()).user
+        return WallpaperTheme.apply(getApplication(), rootfs, user, background).onSuccess {
+            DesktopSettings.update(getApplication()) { it.copy(wallpaper = background.key) }
+        }
     }
 
     /** Installs the desktop in the container with apt, streaming the log. */

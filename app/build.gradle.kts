@@ -85,6 +85,7 @@ android {
 
 dependencies {
     implementation(project(":container"))
+    implementation(project(":color"))
     implementation(project(":display"))
 
     implementation(libs.androidx.core.ktx)

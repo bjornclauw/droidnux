@@ -4,6 +4,7 @@ for (const desktop of desktopsForActivity(currentActivity())) {
     desktop.wallpaperPlugin = "org.kde.image"
 }
 for (const panel of panels()) {
+    panel.height = 50
     for (const tasks of panel.widgets("org.kde.plasma.icontasks")) {
         tasks.currentConfigGroup = ["General"]
         tasks.writeConfig("launchers", [

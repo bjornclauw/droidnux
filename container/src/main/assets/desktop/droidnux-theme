@@ -1,0 +1,124 @@
+#!/bin/sh
+# Written by DroidNux: applies the theme the app wrote to this user's home.
+# Runs as the desktop user inside the session; "reset" goes back to Breeze
+# Dark and the Plasma default wallpaper. The app writes the files, this only
+# makes the running Plasma and Konsole pick them up.
+set -u
+
+home=${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}
+pending=$home/.local/share/droidnux/theme-pending
+if [ $# -gt 0 ]; then
+    mode=$1
+elif [ -f "$pending" ]; then
+    mode=$(cat "$pending" 2> /dev/null) || mode=apply
+else
+    exit 0
+fi
+config=$home/.config
+panel_file=$config/plasma-org.kde.plasma.desktop-appletsrc
+shell_file=$config/plasmashellrc
+font='Noto Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1'
+small='Noto Sans,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1'
+
+if [ "$mode" = reset ]; then
+    # The default wallpaper's own Material You palette, then Breeze style/icons.
+    scheme=DroidNux
+    konsole_scheme=DroidNux
+    wallpaper=$(cat "$home/.local/share/droidnux/wallpaper" 2> /dev/null)
+    [ -n "$wallpaper" ] || wallpaper=$home/.local/share/wallpapers/DroidNux/default.jpg
+    plasma-apply-desktoptheme default > /dev/null 2>&1 || true
+elif [ "$mode" = apply ]; then
+    scheme=DroidNux
+    konsole_scheme=DroidNux
+    wallpaper=$(cat "$home/.local/share/droidnux/wallpaper" 2> /dev/null)
+    [ -n "$wallpaper" ] || wallpaper=$home/.local/share/wallpapers/DroidNux/current.jpg
+else
+    # defaults: only the panel height and fonts, not a theme.
+    scheme=
+    konsole_scheme=
+    wallpaper=
+fi
+
+# Plasma and the apps that follow its colour scheme.
+if [ -n "$scheme" ]; then
+    plasma-apply-colorscheme "$scheme" > /dev/null 2>&1 || true
+fi
+
+# The wallpaper (skipped when the image is missing, as on a reset before the
+# default wallpaper package was installed).
+if [ -n "$wallpaper" ]; then
+    if [ -f "$wallpaper" ] || [ "$mode" = reset ]; then
+        wallpaper_log=$home/.local/share/droidnux/wallpaper.log
+        : > "$wallpaper_log"
+        plasma-apply-wallpaperimage "$wallpaper" >> "$wallpaper_log" 2>&1 || true
+    fi
+fi
+
+# Panel height: 50 for every panel the desktop has. The panel's id is the
+# containment it lives in, in plasma-org.kde.plasma.desktop-appletsrc.
+if [ -f "$panel_file" ]; then
+    for id in $(awk '
+        /^\[Containments\]\[[0-9]+\]$/ { id = $0; sub(/^\[Containments\]\[/, "", id); sub(/\]$/, "", id) }
+        /^plugin=org\.kde\.panel$/ { print id }
+    ' "$panel_file"); do
+        kwriteconfig6 --file "$shell_file" --group PlasmaViews --group "Panel $id" --group Defaults --key thickness 50 || true
+    done
+fi
+if command -v qdbus6 > /dev/null 2>&1; then
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+        'for (const p of panels()) { p.height = 50; }' > /dev/null 2>&1 || true
+fi
+
+# Fonts: 11 for the interface, 9 for the smallest text.
+for key in font menuFont toolBarFont activeFont; do
+    kwriteconfig6 --file "$config/kdeglobals" --group General --key "$key" "$font" || true
+done
+kwriteconfig6 --file "$config/kdeglobals" --group General --key smallestReadableFont "$small" || true
+# KDE apps that are already open read the change from this signal.
+if command -v dbus-send > /dev/null 2>&1; then
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:0 int32:0 > /dev/null 2>&1 || true
+fi
+
+# Konsole: new windows use DroidNux (or Breeze after a reset). Sessions that
+# are open switch profile through Konsole's D-Bus interface; a second profile
+# with the same colours forces a reload even when DroidNux is already current.
+if [ -n "$konsole_scheme" ]; then
+    profile=$home/.local/share/konsole/DroidNux.profile
+    if [ -f "$profile" ]; then
+        kwriteconfig6 --file "$profile" --group Appearance --key ColorScheme "$konsole_scheme" || true
+    fi
+    kwriteconfig6 --file "$config/konsolerc" --group "Desktop Entry" --key DefaultProfile DroidNux.profile || true
+    # Change the colour scheme in every open tab too. This is the same OSC 50
+    # sequence konsoleprofile sends; its stdout is pointed at the shell's tty.
+    scheme_file=$home/.local/share/droidnux/konsole-scheme
+    if [ -r "$scheme_file" ] && [ -x /usr/bin/konsoleprofile ]; then
+        scheme=$(cat "$scheme_file" 2> /dev/null)
+        if [ -n "$scheme" ]; then
+            for p in /proc/[0-9]*; do
+                case "$(cat "$p/comm" 2> /dev/null)" in bash|zsh|fish|sh) ;; *) continue ;; esac
+                tr '\0' '\n' < "$p/environ" 2> /dev/null | grep -q '^KONSOLE_DBUS_SESSION=' || continue
+                case "$(readlink "$p/fd/1" 2> /dev/null)" in /dev/pts/*) ;; *) continue ;; esac
+                /usr/bin/konsoleprofile "ColorScheme=$scheme" > "$p/fd/1" 2> /dev/null || true
+            done
+        fi
+    fi
+    if command -v dbus-send > /dev/null 2>&1 && command -v qdbus6 > /dev/null 2>&1; then
+        services=$(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2> /dev/null |
+            sed -n 's/.*string "\(org\.kde\.konsole[^"]*\)"/\1/p')
+        for service in $services; do
+            paths=$(qdbus6 "$service" /Sessions org.freedesktop.DBus.Introspectable.Introspect 2> /dev/null |
+                sed -n 's/.*<node name="\([0-9][0-9]*\)".*/\1/p')
+            [ -n "$paths" ] || paths="1 2 3 4 5 6 7 8 9 10"
+            for n in $paths; do
+                current=$(qdbus6 "$service" "/Sessions/$n" org.kde.konsole.Session.profile 2> /dev/null || true)
+                if [ "$current" = "DroidNux" ]; then
+                    qdbus6 "$service" "/Sessions/$n" org.kde.konsole.Session.setProfile DroidNuxTmp > /dev/null 2>&1 || true
+                fi
+                qdbus6 "$service" "/Sessions/$n" org.kde.konsole.Session.setProfile DroidNux > /dev/null 2>&1 || true
+            done
+        done
+    fi
+fi
+case "$mode" in
+    apply|reset) rm -f "$pending" ;;
+esac

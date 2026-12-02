@@ -53,6 +53,8 @@ data class DesktopSettings(
     val user: String = "",
     /** The app's theme color (ui/theme/ThemeColor); empty: the default. */
     val themeColor: String = "",
+    /** The chosen Omarchy background ("theme/file"); empty: the DroidNux default. */
+    val wallpaper: String = "",
     /** What opens the session's menu: Back (gesture or key), Ctrl+Alt+Space. */
     val menuBack: Boolean = true,
     val menuShortcut: Boolean = true,
@@ -140,6 +142,7 @@ data class DesktopSettings(
                 keyboardButtonY = props.getProperty("keyboardButtonY")?.toFloatOrNull()?.coerceIn(0f, 1f) ?: defaults.keyboardButtonY,
                 user = props.getProperty("user")?.takeIf { Account.isValidName(it) } ?: defaults.user,
                 themeColor = props.getProperty("themeColor") ?: defaults.themeColor,
+                wallpaper = props.getProperty("wallpaper") ?: defaults.wallpaper,
                 menuBack = props.getProperty("menuBack")?.toBooleanStrictOrNull() ?: defaults.menuBack,
                 menuShortcut = props.getProperty("menuShortcut")?.toBooleanStrictOrNull() ?: defaults.menuShortcut,
                 menuBottom = props.getProperty("menuBottom")?.toBooleanStrictOrNull() ?: defaults.menuBottom,
@@ -169,6 +172,7 @@ data class DesktopSettings(
                 setProperty("keyboardButtonY", settings.keyboardButtonY.toString())
                 setProperty("user", settings.user)
                 setProperty("themeColor", settings.themeColor)
+                setProperty("wallpaper", settings.wallpaper)
                 setProperty("menuBack", settings.menuBack.toString())
                 setProperty("menuShortcut", settings.menuShortcut.toString())
                 setProperty("menuBottom", settings.menuBottom.toString())
