@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -979,6 +980,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun applyWallpaper(background: OmarchyBackground, light: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) { applyWallpaperNow(background, light) }
 
+    /** Copies a picked image into the gallery. */
+    suspend fun uploadWallpaper(uri: Uri): Result<OmarchyBackground> = CustomWallpapers.add(getApplication(), uri)
+
+    /** Deletes an upload; if it is the applied wallpaper, returns to the default theme first. */
+    suspend fun removeWallpaper(background: OmarchyBackground): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!background.custom) return@withContext Result.failure(IllegalArgumentException("not removable"))
+        val settings = DesktopSettings.load(getApplication())
+        if (settings.wallpaper == background.key) {
+            val reset = WallpaperTheme.reset(getApplication(), rootfs, settings.user, WallpaperTheme.isLight(getApplication()))
+            if (reset.isFailure) return@withContext reset
+            DesktopSettings.update(getApplication()) { it.copy(wallpaper = "") }
+            refreshDesktopColors()
+        }
+        if (!CustomWallpapers.remove(getApplication(), background)) {
+            return@withContext Result.failure(IllegalStateException("cannot remove wallpaper"))
+        }
+        Result.success(Unit)
+    }
+
     /** Goes back to the default wallpaper and its generated colours. */
     suspend fun resetWallpaper(light: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         val user = DesktopSettings.load(getApplication()).user
@@ -1022,13 +1042,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshDesktopColors() {
         desktopRefresh?.cancel()
         desktopRefresh = viewModelScope.launch {
+            // Plasma rewrites AccentColor/Selection in stages after the scheme
+            // is applied, so bump on every change and stop once it has settled.
+            var last = withContext(Dispatchers.IO) { desktopSignature(getApplication()) }
             ThemeColor.desktopChanged()
-            val before = withContext(Dispatchers.IO) { desktopSignature(getApplication()) }
-            repeat(20) {
+            var stable = 0
+            repeat(120) {
                 delay(500)
                 val now = withContext(Dispatchers.IO) { desktopSignature(getApplication()) }
-                if (now != null && now != before) {
+                if (now != null && now != last) {
+                    last = now
+                    stable = 0
                     ThemeColor.desktopChanged()
+                } else if (++stable >= 8 && it >= 19) {
                     return@launch
                 }
             }

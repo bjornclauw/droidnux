@@ -2,6 +2,11 @@ package app.droidnux.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,13 +32,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,8 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -86,6 +97,12 @@ internal fun WallpaperSettingsPage(
         onReset = { light -> viewModel.resetWallpaper(light) },
         onResetDone = { save { it.copy(wallpaper = "") } },
         onLightChange = { light -> viewModel.rethemeWallpaper(light) },
+        onUpload = { uri -> viewModel.uploadWallpaper(uri) },
+        onRemove = { background, applied ->
+            viewModel.removeWallpaper(background).onSuccess {
+                if (applied) save { it.copy(wallpaper = "") }
+            }
+        },
         modifier = modifier,
     )
 }
@@ -105,6 +122,8 @@ internal fun WallpaperBrowser(
     onReset: (suspend (Boolean) -> Result<Unit>)?,
     onResetDone: ((Boolean) -> Unit)?,
     onLightChange: suspend (Boolean) -> Result<Unit>,
+    onUpload: suspend (Uri) -> Result<OmarchyBackground>,
+    onRemove: suspend (OmarchyBackground, Boolean) -> Result<Unit>,
     resetLabel: Int = R.string.wallpaper_reset,
     applyLabel: Int = R.string.wallpaper_apply,
     modifier: Modifier = Modifier,
@@ -116,10 +135,87 @@ internal fun WallpaperBrowser(
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var selected by rememberSaveable { mutableStateOf(initial) }
     var chosen by rememberSaveable { mutableStateOf(applied) }
-    var light by remember { mutableStateOf(initialLight) }
+    var light by rememberSaveable { mutableStateOf(initialLight) }
     var busy by remember { mutableStateOf(false) }
+    var busyAction by remember { mutableStateOf<WallpaperBusy?>(null) }
+    var modeTarget by remember { mutableStateOf<Boolean?>(null) }
+    var removingKey by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    suspend fun <T> runAction(
+        action: WallpaperBusy,
+        mode: Boolean? = null,
+        key: String? = null,
+        block: suspend () -> Result<T>,
+    ): Result<T> {
+        busy = true
+        busyAction = action
+        modeTarget = mode
+        removingKey = key
+        return try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            busy = false
+            busyAction = null
+            modeTarget = null
+            removingKey = null
+        }
+    }
+
+    fun upload(uri: Uri) {
+        if (busy) return
+        scope.launch {
+            message = null
+            val result = runAction(WallpaperBusy.UPLOAD) { onUpload(uri) }
+            if (result.isSuccess) {
+                val added = result.getOrThrow()
+                backgrounds = listOf(added) + (backgrounds ?: emptyList()).filterNot { it.key == added.key }
+                filter = null
+                selected = added.key
+            } else {
+                message = context.getString(
+                    R.string.wallpaper_failed,
+                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                )
+            }
+        }
+    }
+
+    fun remove(background: OmarchyBackground) {
+        if (busy || !background.custom) return
+        scope.launch {
+            message = null
+            val wasApplied = chosen == background.key
+            val result = runAction(WallpaperBusy.REMOVE, key = background.key) {
+                onRemove(background, wasApplied)
+            }
+            if (result.isSuccess) {
+                val remaining = (backgrounds ?: emptyList()).filterNot { it.key == background.key }
+                backgrounds = remaining
+                if (filter != null && remaining.none { it.theme == filter }) filter = null
+                if (wasApplied) {
+                    chosen = ""
+                    selected = ""
+                } else if (selected == background.key) {
+                    selected = chosen
+                }
+            } else {
+                message = context.getString(
+                    R.string.wallpaper_failed,
+                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                )
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let(::upload)
+    }
 
     LaunchedEffect(attempt) {
         failed = false
@@ -169,10 +265,8 @@ internal fun WallpaperBrowser(
     fun apply(background: OmarchyBackground) {
         if (busy) return
         scope.launch {
-            busy = true
             message = null
-            val result = onApply(background, light)
-            busy = false
+            val result = runAction(WallpaperBusy.APPLY) { onApply(background, light) }
             if (result.isSuccess) {
                 selected = background.key
                 chosen = background.key
@@ -189,10 +283,8 @@ internal fun WallpaperBrowser(
     fun reset() {
         if (busy || onReset == null) return
         scope.launch {
-            busy = true
             message = null
-            val result = onReset(light)
-            busy = false
+            val result = runAction(WallpaperBusy.RESET) { onReset(light) }
             if (result.isSuccess) {
                 chosen = ""
                 selected = ""
@@ -207,12 +299,10 @@ internal fun WallpaperBrowser(
     }
 
     fun setLight(value: Boolean) {
-        if (busy) return
+        if (busy || value == light) return
         scope.launch {
-            busy = true
             message = null
-            val result = onLightChange(value)
-            busy = false
+            val result = runAction(WallpaperBusy.MODE, mode = value) { onLightChange(value) }
             if (result.isSuccess) {
                 light = value
             } else {
@@ -227,11 +317,36 @@ internal fun WallpaperBrowser(
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // The sticky part: preview, actions and filters do not scroll away.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.wallpapers_count, all.size, themes.size),
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.wallpapers_count, all.size, themes.size),
+                    modifier = Modifier.weight(1f),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onReset != null) {
+                    TextButton(
+                        onClick = ::reset,
+                        enabled = !busy,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                        ),
+                    ) {
+                        if (busyAction == WallpaperBusy.RESET) {
+                            CircularProgressIndicator(
+                                Modifier.size(14.dp), strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else {
+                            Icon(Icons.Refresh, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(resetLabel), fontSize = 13.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -243,81 +358,92 @@ internal fun WallpaperBrowser(
                 ) {
                     if (preview != null) {
                         WallpaperImage(viewModel, preview, 900, Modifier.fillMaxSize())
-                        Text(
-                            "${preview.theme} · ${preview.name}",
-                            Modifier.align(Alignment.BottomStart).padding(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     } else {
                         DefaultWallpaperImage(viewModel, Modifier.fillMaxSize())
-                        Text(
-                            stringResource(R.string.wallpaper_default),
-                            Modifier.align(Alignment.BottomStart).padding(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                    }
+                    Row(
+                        Modifier.align(Alignment.TopStart).padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WallpaperActionButton(
+                            icon = Icons.Moon,
+                            description = R.string.wallpaper_dark,
+                            selected = !light,
+                            enabled = !busy,
+                            busy = busyAction == WallpaperBusy.MODE && modeTarget == false,
+                            compact = true,
+                            onClick = { setLight(false) },
+                        )
+                        WallpaperActionButton(
+                            icon = Icons.Sun,
+                            description = R.string.wallpaper_light,
+                            selected = light,
+                            enabled = !busy,
+                            busy = busyAction == WallpaperBusy.MODE && modeTarget == true,
+                            compact = true,
+                            onClick = { setLight(true) },
                         )
                     }
+                    Text(
+                        if (preview != null) "${preview.theme} · ${preview.name}" else stringResource(R.string.wallpaper_default),
+                        Modifier.align(Alignment.BottomStart).padding(10.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Column(
                     Modifier.width(if (isCompact()) 140.dp else 170.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val applyScale by animateFloatAsState(
+                        if (busyAction == WallpaperBusy.MODE) 0.96f else 1f,
+                        tween(180),
+                        label = "apply",
+                    )
                     Button(
                         onClick = { preview?.let(::apply) },
-                        enabled = preview != null && !busy,
+                        enabled = preview != null && !busy && selected != chosen,
                         shape = ControlShape,
                         contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).scale(applyScale),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                        ),
                     ) {
-                        if (busy) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        if (busyAction == WallpaperBusy.APPLY) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp), strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
                         } else {
+                            Icon(Icons.Selected, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(stringResource(applyLabel), maxLines = 1)
                         }
                     }
-                    if (onReset != null) {
-                        FilledTonalButton(
-                            onClick = ::reset,
-                            enabled = !busy,
-                            shape = ControlShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                        ) {
-                            Text(stringResource(resetLabel), maxLines = 1)
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                    FilledTonalButton(
+                        onClick = { picker.launch("image/*") },
+                        enabled = !busy,
+                        shape = ControlShape,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.wallpaper_dark),
-                            fontSize = 11.sp,
-                            color = if (light) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        )
-                        Switch(
-                            checked = light,
-                            onCheckedChange = ::setLight,
-                            enabled = !busy,
-                            modifier = Modifier.padding(horizontal = 2.dp),
-                        )
-                        Text(
-                            stringResource(R.string.wallpaper_light),
-                            fontSize = 11.sp,
-                            color = if (light) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (busyAction == WallpaperBusy.UPLOAD) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Upload, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.wallpaper_upload), maxLines = 1)
+                        }
                     }
                 }
             }
@@ -355,9 +481,51 @@ internal fun WallpaperBrowser(
                     selected = background.key == selected,
                     applied = background.key == chosen,
                     enabled = !busy,
+                    removing = removingKey == background.key,
                     onClick = { selected = background.key },
+                    onRemove = { remove(background) },
                 )
             }
+        }
+    }
+}
+
+private enum class WallpaperBusy { APPLY, RESET, MODE, UPLOAD, REMOVE }
+
+@Composable
+private fun WallpaperActionButton(
+    icon: ImageVector,
+    description: Int,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    busy: Boolean = false,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(if (compact) 36.dp else 48.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = when {
+                selected -> colors.primaryContainer
+                compact -> colors.surface.copy(alpha = 0.86f)
+                else -> colors.surfaceContainerHigh
+            },
+            contentColor = when {
+                selected -> colors.onPrimaryContainer
+                compact -> colors.onSurface
+                else -> colors.onSurfaceVariant
+            },
+            disabledContainerColor = colors.surfaceContainerLow,
+            disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.38f),
+        ),
+    ) {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(if (compact) 14.dp else 18.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(icon, stringResource(description), modifier = Modifier.size(if (compact) 18.dp else 22.dp))
         }
     }
 }
@@ -369,7 +537,9 @@ private fun WallpaperTile(
     selected: Boolean,
     applied: Boolean,
     enabled: Boolean,
+    removing: Boolean,
     onClick: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.clip(RowShape).clickable(enabled = enabled, onClick = onClick)) {
@@ -378,6 +548,27 @@ private fun WallpaperTile(
                 .border(2.dp, if (selected) colors.primary else Color.Transparent, RoundedCornerShape(10.dp)),
         ) {
             WallpaperImage(viewModel, background, 540, Modifier.fillMaxSize())
+            if (background.custom) {
+                IconButton(
+                    onClick = onRemove,
+                    enabled = enabled && !removing,
+                    modifier = Modifier.align(Alignment.TopStart).size(48.dp),
+                ) {
+                    Box(
+                        Modifier.size(24.dp).clip(CircleShape).background(colors.surface.copy(alpha = 0.9f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (removing) {
+                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                Icons.Close, stringResource(R.string.wallpaper_remove),
+                                tint = colors.onSurface, modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
             if (applied) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(colors.primary),

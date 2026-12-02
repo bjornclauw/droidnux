@@ -18,15 +18,19 @@ data class OmarchyBackground(
     val path: String,
     val sha: String,
     val version: String,
+    /** An image the user uploaded; it lives in the app's files and can be removed. */
+    val custom: Boolean = false,
+    /** The title shown for an upload (Omarchy backgrounds use the file name). */
+    val title: String = "",
 ) {
-    /** The file name without its extension, for the preview title. */
-    val name: String get() = file.substringBeforeLast('.')
+    /** The display name, for the preview title. */
+    val name: String get() = title.ifEmpty { file.substringBeforeLast('.') }
 
     /** The file on GitHub, at the version that carries this representative. */
-    val url: String get() = "https://raw.githubusercontent.com/omacom/omarchy/$version/$path"
+    val url: String get() = if (custom) "" else "https://raw.githubusercontent.com/omacom/omarchy/$version/$path"
 
     /** A stable identity for settings and the cache; versions/formats do not matter. */
-    val key: String get() = "${theme.lowercase()}/${name.lowercase()}"
+    val key: String get() = if (custom) "custom/$file" else "${theme.lowercase()}/${name.lowercase()}"
 }
 
 /**
@@ -37,17 +41,20 @@ data class OmarchyBackground(
 object OmarchyCatalog {
     private const val CATALOG = "omarchy/catalog.json"
 
-    /** The bundled catalog, read from the APK. */
+    /** The bundled catalog plus the user's uploads, read from the APK and the app's files. */
     suspend fun load(context: Context): Result<List<OmarchyBackground>> = withContext(Dispatchers.IO) {
         runCatching {
-            context.assets.open(CATALOG).use { stream ->
+            val bundled = context.assets.open(CATALOG).use { stream ->
                 parse(stream.readBytes().decodeToString())
             }
+            val uploads = CustomWallpapers.list(context)
+            uploads + bundled.sortedWith(compareBy({ it.theme }, { it.name }))
         }
     }
 
     /** The background's image, downloaded once and kept by content hash. */
     suspend fun image(context: Context, background: OmarchyBackground): File = withContext(Dispatchers.IO) {
+        if (background.custom) return@withContext CustomWallpapers.file(context, background)
         val file = File(context.filesDir, "omarchy/images/${background.sha}/${background.file}")
         if (!file.isFile || file.length() == 0L) {
             file.parentFile?.mkdirs()

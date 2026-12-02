@@ -38,8 +38,9 @@ choice once the desktop is available.
 ## Answer
 
 **Preview, then apply**, with the default pane removed. The selected wallpaper
-sits in a compact sticky header with Apply and Reset stacked beside it; the
-filter chips stay with that header while the full grid scrolls underneath.
+sits in a compact sticky header with icon buttons for Apply, Reset, Dark, Light
+and Upload beside it; the filter chips stay with that header while the full grid
+scrolls underneath.
 
 Also decided:
 
@@ -48,11 +49,16 @@ Also decided:
 - Reset returns to the default wallpaper and derives its Material You colours
   exactly like a custom wallpaper; Breeze style/icons, panel height **50** and
   fonts **11** (small **9**) are restored with it.
-- A **Dark/Light** switch sits under Apply and Reset, **Dark** by default, and
-  re-themes the current wallpaper (or the default) immediately. Apply and Reset
-  keep the chosen mode, and Reset uses Breeze light icons in light mode. Light
-  generates the same wallpaper's light Material You scheme for Plasma, Konsole
-  and pywal; the dark path and its scheme stay unchanged.
+- **Dark/Light** are icon buttons, **Dark** by default, and re-theme the current
+  wallpaper (or the default) immediately. Apply and Reset keep the chosen mode,
+  and Reset uses Breeze light icons in light mode. Light generates the same
+  wallpaper's light Material You scheme for Plasma, Konsole and pywal; the dark
+  path and its scheme stay unchanged.
+- **Upload** picks an image and keeps it in the app's **Uploads** gallery across
+  restarts. Uploaded images are applied and themed exactly like an Omarchy
+  wallpaper, and can be removed with the X on their thumbnail; removing the
+  applied upload returns to the default theme. Omarchy thumbnails never show
+  the X.
 - The picker also appears in onboarding, with **Skip** and **Use default**.
 - Theming is a **one-shot generator**, not a daemon: the app writes the image and
   all the files (the Plasma colour scheme, the Konsole scheme including

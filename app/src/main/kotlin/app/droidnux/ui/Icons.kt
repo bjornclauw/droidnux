@@ -45,6 +45,12 @@ object Icons {
     )
     val Search = stroke("M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0", "M16 16l4 4")
     val Close = stroke("M6 6l12 12M18 6L6 18", width = 2.4f)
+    val Sun = stroke(
+        "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8",
+        "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+    )
+    val Moon = stroke("M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z")
+    val Upload = stroke("M12 16V4M7 9l5-5 5 5", "M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4")
 
     // The selected tab's icons: the same shapes, filled.
     val DesktopFilled = solid("M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", lines = "M8 21h8M12 17v4")

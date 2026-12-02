@@ -113,10 +113,11 @@
     <string name="wallpapers_error">Could not load backgrounds</string>
     <string name="wallpapers_error_text">GitHub did not answer. Check the connection and try again.</string>
     <string name="wallpaper_apply">Apply</string>
-    <string name="wallpaper_applying">Applying…</string>
     <string name="wallpaper_reset">Reset</string>
     <string name="wallpaper_dark">Dark</string>
     <string name="wallpaper_light">Light</string>
+    <string name="wallpaper_upload">Upload</string>
+    <string name="wallpaper_remove">Remove image</string>
     <string name="wallpaper_use_default">Use default</string>
     <string name="wallpaper_skip">Skip</string>
     <string name="wallpaper_default">DroidNux default</string>

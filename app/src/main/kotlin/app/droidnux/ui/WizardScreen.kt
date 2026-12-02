@@ -164,6 +164,7 @@ fun WizardScreen(state: AppState, viewModel: AppViewModel) {
                         wallpaperLight,
                         back = { step = 3 },
                         onLightChange = { wallpaperLight = it },
+                        onRemoved = { key -> if (wallpaper == key) wallpaper = "" },
                     ) { chosen, chosenLight ->
                         wallpaper = chosen.orEmpty()
                         wallpaperLight = chosenLight
@@ -492,6 +493,7 @@ private fun WallpapersPage(
     light: Boolean,
     back: () -> Unit,
     onLightChange: (Boolean) -> Unit,
+    onRemoved: (String) -> Unit,
     onDone: (String?, Boolean) -> Unit,
 ) {
     WizardPage(
@@ -523,6 +525,12 @@ private fun WallpapersPage(
             onLightChange = { value ->
                 onLightChange(value)
                 Result.success(Unit)
+            },
+            onUpload = { uri -> viewModel.uploadWallpaper(uri) },
+            onRemove = { background, applied ->
+                viewModel.removeWallpaper(background).onSuccess {
+                    if (applied) onRemoved(background.key)
+                }
             },
             resetLabel = R.string.wallpaper_use_default,
             modifier = Modifier.weight(1f),
