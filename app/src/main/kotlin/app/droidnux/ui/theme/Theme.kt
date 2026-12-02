@@ -17,6 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import app.droidnux.container.Container
+import app.droidnux.container.DesktopEnvironment
+import app.droidnux.container.Distro
 import app.droidnux.desktop.DesktopSettings
 import java.io.File
 import org.json.JSONObject
@@ -79,20 +82,37 @@ fun desktopColors(context: Context): ColorScheme? = runCatching {
         json.optString(key).takeIf { it.isNotEmpty() }
             ?.let { Color(android.graphics.Color.parseColor(it)) }
             ?: fallback
+    // Plasma keeps the scheme's primary but replaces its selection with the
+    // accent it derives from the wallpaper, so read those live from kdeglobals.
+    val plasma = plasmaSelection(context)
+    val selection = plasma?.background ?: role("primaryContainer", base.primaryContainer)
+    val onSelection = plasma?.foreground ?: role("onPrimaryContainer", base.onPrimaryContainer)
     base.copy(
         primary = role("primary", base.primary),
         onPrimary = role("onPrimary", base.onPrimary),
-        primaryContainer = role("primaryContainer", base.primaryContainer),
-        onPrimaryContainer = role("onPrimaryContainer", base.onPrimaryContainer),
+        primaryContainer = selection,
+        onPrimaryContainer = onSelection,
         inversePrimary = role("inversePrimary", base.inversePrimary),
+        primaryFixed = role("primaryFixed", base.primaryFixed),
+        primaryFixedDim = role("primaryFixedDim", base.primaryFixedDim),
+        onPrimaryFixed = role("onPrimaryFixed", base.onPrimaryFixed),
+        onPrimaryFixedVariant = role("onPrimaryFixedVariant", base.onPrimaryFixedVariant),
         secondary = role("secondary", base.secondary),
         onSecondary = role("onSecondary", base.onSecondary),
-        secondaryContainer = role("secondaryContainer", base.secondaryContainer),
-        onSecondaryContainer = role("onSecondaryContainer", base.onSecondaryContainer),
+        secondaryContainer = selection,
+        onSecondaryContainer = onSelection,
+        secondaryFixed = role("secondaryFixed", base.secondaryFixed),
+        secondaryFixedDim = role("secondaryFixedDim", base.secondaryFixedDim),
+        onSecondaryFixed = role("onSecondaryFixed", base.onSecondaryFixed),
+        onSecondaryFixedVariant = role("onSecondaryFixedVariant", base.onSecondaryFixedVariant),
         tertiary = role("tertiary", base.tertiary),
         onTertiary = role("onTertiary", base.onTertiary),
         tertiaryContainer = role("tertiaryContainer", base.tertiaryContainer),
         onTertiaryContainer = role("onTertiaryContainer", base.onTertiaryContainer),
+        tertiaryFixed = role("tertiaryFixed", base.tertiaryFixed),
+        tertiaryFixedDim = role("tertiaryFixedDim", base.tertiaryFixedDim),
+        onTertiaryFixed = role("onTertiaryFixed", base.onTertiaryFixed),
+        onTertiaryFixedVariant = role("onTertiaryFixedVariant", base.onTertiaryFixedVariant),
         error = role("error", base.error),
         onError = role("onError", base.onError),
         errorContainer = role("errorContainer", base.errorContainer),
@@ -103,13 +123,13 @@ fun desktopColors(context: Context): ColorScheme? = runCatching {
         onSurface = role("onSurface", base.onSurface),
         surfaceVariant = role("surfaceVariant", base.surfaceVariant),
         onSurfaceVariant = role("onSurfaceVariant", base.onSurfaceVariant),
-        surfaceTint = role("primary", base.surfaceTint),
+        surfaceTint = plasma?.accent ?: role("primary", base.primary),
         inverseSurface = role("inverseSurface", base.inverseSurface),
         inverseOnSurface = role("inverseOnSurface", base.inverseOnSurface),
         outline = role("outline", base.outline),
         outlineVariant = role("outlineVariant", base.outlineVariant),
         scrim = role("scrim", base.scrim),
-        surfaceBright = role("surfaceContainerHighest", base.surfaceBright),
+        surfaceBright = role("surfaceBright", base.surfaceBright),
         surfaceDim = role("surfaceDim", base.surfaceDim),
         surfaceContainerLowest = role("surfaceContainerLowest", base.surfaceContainerLowest),
         surfaceContainerLow = role("surfaceContainerLow", base.surfaceContainerLow),
@@ -118,6 +138,50 @@ fun desktopColors(context: Context): ColorScheme? = runCatching {
         surfaceContainerHighest = role("surfaceContainerHighest", base.surfaceContainerHighest),
     )
 }.getOrNull()
+
+/** A fingerprint of the desktop's live accent and selection, when Plasma changes it after an apply. */
+fun desktopSignature(context: Context): String? = plasmaSelection(context)
+    ?.let { "${it.accent?.value}/${it.background?.value}/${it.foreground?.value}" }
+
+private class PlasmaSelection(val accent: Color?, val background: Color?, val foreground: Color?)
+
+/**
+ * The accent and selection colours Plasma derives from the wallpaper and keeps
+ * in kdeglobals. The generated scheme's own selection is replaced by these, so
+ * they are what the desktop actually shows.
+ */
+private fun plasmaSelection(context: Context): PlasmaSelection? = runCatching {
+    val rootfs = Container(context).installer.rootfsDir(Distro.DEBIAN_TRIXIE)
+    val user = DesktopSettings.load(context).user
+    val file = File(DesktopEnvironment.userHome(rootfs, user), ".config/kdeglobals")
+    if (!file.isFile) return null
+    var section = ""
+    var accent: Color? = null
+    var background: Color? = null
+    var foreground: Color? = null
+    file.forEachLine { raw ->
+        val line = raw.trim()
+        if (line.startsWith("[")) {
+            section = line
+        } else if (section == "[General]" && line.startsWith("AccentColor=")) {
+            accent = kdeColor(line.substringAfter('='))
+        } else if (section == "[Colors:Selection]" && line.startsWith("BackgroundNormal=")) {
+            background = kdeColor(line.substringAfter('='))
+        } else if (section == "[Colors:Selection]" && line.startsWith("ForegroundNormal=")) {
+            foreground = kdeColor(line.substringAfter('='))
+        }
+    }
+    if (accent == null && background == null) return null
+    PlasmaSelection(accent, background, foreground)
+}.getOrNull()
+
+/** A KConfig colour: "#rrggbb", or "r,g,b" as Plasma writes accents. */
+private fun kdeColor(value: String): Color? {
+    if (value.startsWith("#")) return runCatching { Color(android.graphics.Color.parseColor(value)) }.getOrNull()
+    val rgb = value.split(',').mapNotNull { it.trim().toIntOrNull() }
+    if (rgb.size < 3) return null
+    return Color(rgb[0].coerceIn(0, 255), rgb[1].coerceIn(0, 255), rgb[2].coerceIn(0, 255))
+}
 
 /** Tighter corners than Material's own, for dialogs, menus, text fields and cards. */
 private val DroidNuxShapes = Shapes(

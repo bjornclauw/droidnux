@@ -1622,7 +1622,7 @@ private fun themeSwatch(context: android.content.Context, color: String): Brush 
     } else if (color == ThemeColor.DESKTOP) {
         val scheme = desktopColors(context)
         if (scheme != null) {
-            Brush.sweepGradient(listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.primary))
+            Brush.sweepGradient(listOf(scheme.primary, scheme.primaryContainer, scheme.tertiary, scheme.primary))
         } else {
             SolidColor(darkColors(context, ThemeColor.DYNAMIC).primary)
         }

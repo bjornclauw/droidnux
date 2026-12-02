@@ -311,7 +311,11 @@ object WallpaperTheme {
             values[match.groupValues[1]] ?: error("missing theme value ${match.value}")
         }
 
-    /** Saves the desktop palette for the app's own "From your desktop" theme. */
+    /**
+     * Saves the desktop palette for the app's own "From your desktop" theme.
+     * Plasma's accent and selection are not part of it (the desktop derives
+     * them after applying); the app reads those live from kdeglobals.
+     */
     private fun writeAppColors(context: Context, palette: DroidNuxPalette.Palette) {
         val json = JSONObject()
         for ((key, argb) in palette.dark) json.put(key, hex(argb))

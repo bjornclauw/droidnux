@@ -51,6 +51,7 @@ import app.droidnux.ui.InstallState
 import app.droidnux.ui.ScreenDimmer
 import app.droidnux.ui.WizardScreen
 import app.droidnux.ui.theme.DroidNuxTheme
+import app.droidnux.ui.theme.ThemeColor
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +96,8 @@ class MainActivity : ComponentActivity() {
                 }
                 LifecycleResumeEffect(Unit) {
                     viewModel.refresh()
+                    // The desktop may have changed its accent while it was open.
+                    ThemeColor.desktopChanged()
                     onPauseOrDispose { }
                 }
                 // The external desktop starts and stops while the Home stays open.

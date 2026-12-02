@@ -27,6 +27,7 @@ import app.droidnux.desktop.SessionKill
 import app.droidnux.desktop.SessionPause
 import app.droidnux.desktop.WallpaperTheme
 import app.droidnux.ui.theme.ThemeColor
+import app.droidnux.ui.theme.desktopSignature
 import app.droidnux.display.DisplayCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -982,7 +983,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val user = DesktopSettings.load(getApplication()).user
         WallpaperTheme.reset(getApplication(), rootfs, user).onSuccess {
             DesktopSettings.update(getApplication()) { it.copy(wallpaper = "") }
-            viewModelScope.launch { ThemeColor.desktopChanged() }
+            refreshDesktopColors()
         }
     }
 
@@ -990,7 +991,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val user = DesktopSettings.load(getApplication()).user
         return WallpaperTheme.apply(getApplication(), rootfs, user, background).onSuccess {
             DesktopSettings.update(getApplication()) { it.copy(wallpaper = background.key) }
-            viewModelScope.launch { ThemeColor.desktopChanged() }
+            refreshDesktopColors()
+        }
+    }
+
+    /**
+     * Shows the palette the wallpaper just wrote, then again when Plasma has
+     * derived its new accent from the wallpaper (it rewrites kdeglobals a
+     * moment after the scheme is applied).
+     */
+    private var desktopRefresh: Job? = null
+    private fun refreshDesktopColors() {
+        desktopRefresh?.cancel()
+        desktopRefresh = viewModelScope.launch {
+            ThemeColor.desktopChanged()
+            val before = withContext(Dispatchers.IO) { desktopSignature(getApplication()) }
+            repeat(20) {
+                delay(500)
+                val now = withContext(Dispatchers.IO) { desktopSignature(getApplication()) }
+                if (now != null && now != before) {
+                    ThemeColor.desktopChanged()
+                    return@launch
+                }
+            }
         }
     }
 
