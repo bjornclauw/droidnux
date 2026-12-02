@@ -8,6 +8,7 @@ import app.droidnux.color.DroidNuxTerminal
 import app.droidnux.container.DesktopEnvironment
 import app.droidnux.ui.OmarchyBackground
 import app.droidnux.ui.OmarchyCatalog
+import app.droidnux.ui.theme.ThemeColor
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -82,6 +83,7 @@ object WallpaperTheme {
         try {
             val palette = palette(bitmap)
             val terminal = DroidNuxTerminal.dark(palette)
+            writeAppColors(context, palette)
             val guestHome = "/home/${user.ifEmpty { "droidnux" }}"
             // Plasma applies a JPEG named by content; WebP in an extensionless
             // file was not picked up consistently.
@@ -308,6 +310,19 @@ object WallpaperTheme {
         Regex("\\{\\{([A-Za-z0-9_]+)\\}\\}").replace(template) { match ->
             values[match.groupValues[1]] ?: error("missing theme value ${match.value}")
         }
+
+    /** Saves the desktop palette for the app's own "From your desktop" theme. */
+    private fun writeAppColors(context: Context, palette: DroidNuxPalette.Palette) {
+        val json = JSONObject()
+        for ((key, argb) in palette.dark) json.put(key, hex(argb))
+        val file = File(context.filesDir, ThemeColor.DESKTOP_FILE)
+        val temp = File(context.filesDir, "${ThemeColor.DESKTOP_FILE}.new")
+        temp.writeText(json.toString())
+        if (!temp.renameTo(file)) {
+            temp.copyTo(file, overwrite = true)
+            temp.delete()
+        }
+    }
 
     private fun hex(argb: Int) = String.format(Locale.ROOT, "#%06x", argb and 0xffffff)
 

@@ -26,6 +26,7 @@ import app.droidnux.desktop.DesktopSettings
 import app.droidnux.desktop.SessionKill
 import app.droidnux.desktop.SessionPause
 import app.droidnux.desktop.WallpaperTheme
+import app.droidnux.ui.theme.ThemeColor
 import app.droidnux.display.DisplayCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -976,11 +977,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun applyWallpaper(background: OmarchyBackground): Result<Unit> =
         withContext(Dispatchers.IO) { applyWallpaperNow(background) }
 
-    /** Goes back to Breeze Dark and the DroidNux default wallpaper. */
+    /** Goes back to the default wallpaper and its generated colours. */
     suspend fun resetWallpaper(): Result<Unit> = withContext(Dispatchers.IO) {
         val user = DesktopSettings.load(getApplication()).user
         WallpaperTheme.reset(getApplication(), rootfs, user).onSuccess {
             DesktopSettings.update(getApplication()) { it.copy(wallpaper = "") }
+            viewModelScope.launch { ThemeColor.desktopChanged() }
         }
     }
 
@@ -988,6 +990,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val user = DesktopSettings.load(getApplication()).user
         return WallpaperTheme.apply(getApplication(), rootfs, user, background).onSuccess {
             DesktopSettings.update(getApplication()) { it.copy(wallpaper = background.key) }
+            viewModelScope.launch { ThemeColor.desktopChanged() }
         }
     }
 

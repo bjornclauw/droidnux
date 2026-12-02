@@ -4,6 +4,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.consumeWindowInsets
 import app.droidnux.ui.theme.darkColors
+import app.droidnux.ui.theme.desktopColors
 import app.droidnux.ui.theme.ThemeColor
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -1596,7 +1597,7 @@ internal fun ThemeColorRow(settings: DesktopSettings, save: ((DesktopSettings) -
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    val swatch = remember(color) { themeSwatch(context, color) }
+                    val swatch = remember(color, ThemeColor.desktopRevision) { themeSwatch(context, color) }
                     Box(
                         Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale }.background(swatch, CircleShape),
                         contentAlignment = Alignment.Center,
@@ -1618,12 +1619,20 @@ private fun themeSwatch(context: android.content.Context, color: String): Brush 
     if (color == ThemeColor.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val first = Color(context.getColor(android.R.color.system_accent1_300))
         Brush.sweepGradient(listOf(first, Color(context.getColor(android.R.color.system_accent2_300)), Color(context.getColor(android.R.color.system_accent3_300)), first))
+    } else if (color == ThemeColor.DESKTOP) {
+        val scheme = desktopColors(context)
+        if (scheme != null) {
+            Brush.sweepGradient(listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.primary))
+        } else {
+            SolidColor(darkColors(context, ThemeColor.DYNAMIC).primary)
+        }
     } else {
         SolidColor(darkColors(context, color).primary)
     }
 
 private fun themeColorName(color: String) = when (color) {
     ThemeColor.DYNAMIC -> R.string.theme_color_dynamic
+    ThemeColor.DESKTOP -> R.string.theme_color_desktop
     "purple" -> R.string.theme_color_purple
     "pink" -> R.string.theme_color_pink
     "red" -> R.string.theme_color_red

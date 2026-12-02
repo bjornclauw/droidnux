@@ -41,6 +41,7 @@
     <string name="menu_screen">Screen</string>
     <string name="theme_color">Theme color</string>
     <string name="theme_color_dynamic">From your wallpaper</string>
+    <string name="theme_color_desktop">From your desktop</string>
     <string name="theme_color_blue">Blue</string>
     <string name="theme_color_purple">Purple</string>
     <string name="theme_color_pink">Pink</string>
