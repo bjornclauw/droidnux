@@ -172,6 +172,11 @@ object DesktopEnvironment {
         "python3-gi",
         // Digest::SHA, for the wallet's key (droidnux-session); perl-base lacks it.
         "perl",
+        // KWallet's OpenSSL backend (QCA): libqca-qt6-2 only recommends it, and the
+        // desktop installs without recommends. Without it creating a wallet (and so
+        // saving a credential through the Secret Service) fails with
+        // "createDLGroup failed: maybe libqca-ossl is missing".
+        "libqca-qt6-plugins",
         "konsole", "dolphin", "kwrite", "ark", "gwenview", "okular", "kde-spectacle",
         // Dolphin's image and video previews: only recommended, so --no-install-recommends drops them.
         "kio-extras", "ffmpegthumbs",
