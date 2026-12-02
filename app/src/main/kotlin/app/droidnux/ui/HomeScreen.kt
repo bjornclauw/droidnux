@@ -260,7 +260,12 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     }
     LaunchedEffect(tab) { ScreenDimmer.setTouchpadShown(tab == Tab.TOUCHPAD) }
     var category by rememberSaveable { mutableStateOf<Category?>(null) }
-    LaunchedEffect(Unit) { if (state.apps == null) viewModel.loadApps() }
+    // The apps list and the store's catalog: read while the Home shows, so the Apps page opens on
+    // the whole store instead of filling its category counts in after the first frame.
+    LaunchedEffect(Unit) {
+        if (state.apps == null) viewModel.loadApps()
+        viewModel.loadStoreCatalog()
+    }
     // The check waits until the desktop is there, at most once per UPDATES_REFRESH_MS; the Debian
     // catalog only adds items it can mark, so it re-maps the same results once it is loaded.
     LaunchedEffect(state.ready) {
