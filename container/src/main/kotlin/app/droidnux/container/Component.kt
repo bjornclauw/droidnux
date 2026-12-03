@@ -27,11 +27,14 @@ data class Component(
     companion object {
         private const val RELEASES = "https://github.com/RickyTr99/droidnux/releases/download"
 
+        /** Mesa is published on the fork until the dn10 build has an upstream release. */
+        private const val MESA_RELEASES = "https://github.com/bjornclauw/droidnux/releases/download"
+
         /** Turnip (Vulkan on Adreno through KGSL), Zink (OpenGL on Vulkan), GBM (KWin) and the VA-API driver: guest/mesa, guest/va. */
         val MESA = Component(
             id = "mesa",
             version = "26.2.5-dn10",
-            url = "$RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-arm64.tar.xz",
+            url = "$MESA_RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-arm64.tar.xz",
             sha256 = "fe53d7414d66afb8b251d1c6679f7767e067002b1434b510e71314b730912059",
             sizeBytes = 5_227_572,
             guestPath = DesktopEnvironment.MESA_PREFIX,
@@ -52,11 +55,11 @@ data class Component(
         /** [MESA] as Flatpak's GL extension, one per Freedesktop runtime branch (guest/mesa/flatpak.sh): the session installs it. */
         val FLATPAK_GL = listOf(
             FlatpakExtension(
-                "25.08", "$RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-flatpak-25.08-arm64.flatpak",
+                "25.08", "$MESA_RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-flatpak-25.08-arm64.flatpak",
                 "9aa56cc475b8b310e4392c051771798efce5a66b34c1cae9b0bfd2f6170cd8ed",
             ),
             FlatpakExtension(
-                "26.08", "$RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-flatpak-26.08-arm64.flatpak",
+                "26.08", "$MESA_RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-flatpak-26.08-arm64.flatpak",
                 "91b91e01aac56fbfd8d9abac0e18c6f021ebdebfaf75aaf8e9982d2931f8d60e",
             ),
         )

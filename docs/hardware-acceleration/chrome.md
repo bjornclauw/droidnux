@@ -60,8 +60,10 @@ build and the page test. That test is now done for the Flatpak extension: after 
 dn10 extension, Chrome reported `samples: 4` on the Zink renderer. Two independent 60 s
 frame-diff runs saw **0 glitch events** (max 112 and 87 changed pixels) at 50–55 FPS, and the user
 confirmed the visible snow is gone. The session Mesa was installed as well; restart the desktop
-to use it in KWin/Firefox. Automatic installation still needs the `mesa-26.2.5-dn10` release
-artifacts at the URLs in `Component.kt`.
+to use it in KWin/Firefox. The `mesa-26.2.5-dn10` artifacts are published on the
+`bjornclauw/droidnux` fork and `Component.kt` now uses that release base for Mesa only; Plasma
+still comes from upstream. Fully quit and reopen Chrome after the extension update: a new window
+in an already-running Chrome keeps the old extension loaded.
 
 If the backport has to be disabled, `MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture`
 in a Chrome-only Flatpak environment is the measured fallback (0 glitches, 4× AA retained, no FPS

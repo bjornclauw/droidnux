@@ -45,7 +45,9 @@ keep this page short enough to use as a checklist.
    Flatpak extension was installed and the page then ran at 4× MSAA with **0 glitch events in two
    60 s runs** and 50–55 FPS; the user confirmed the visible snow is gone. Session Mesa is
    installed too; restart the desktop to load it there.
-   - [ ] Publish the `mesa-26.2.5-dn10` release so `Component.kt` can install it automatically.
+   - [x] Publish the `mesa-26.2.5-dn10` release on `bjornclauw/droidnux`; `Component.kt` uses it
+     for Mesa only. The app APK must contain the new component metadata (it is hardcoded today), so
+     updating an old APK's component list still shows dn9; install the rebuilt APK first.
 2. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
    [Debug overlay](docs/hardware-acceleration/debug-overlay.md).
    - [ ] Add the guest status endpoint: a KWin script plus `droidnux-statusd` writes
@@ -61,6 +63,17 @@ keep this page short enough to use as a checklist.
    - [ ] Fix or hide the desktop stats overlay GPU tile, which is not usable on Android 16 because
      SELinux denies KGSL sysfs to the app.
    - [ ] Build, test, update the docs, commit and push to `origin/feature/gpu-acceleration`.
+
+## Component update flow
+
+- `Component.kt` metadata is compiled into the APK today. An APK built before the dn10 bump only
+  knows dn9, so its Components screen reinstalls dn9; install the rebuilt APK first.
+- Updating Mesa replaces `/opt/droidnux/mesa`; it does not update the Flatpak GL extension in a
+  running session. `droidnux-flatpak-gl` installs that extension at the next session start, so
+  restart the desktop.
+- Fully quit Chrome after the extension update. A new window in an already-running Chrome keeps
+  the old extension loaded and will still show the old bug.
+- Plasma still uses the upstream release base; only Mesa points at the fork release for now.
 
 ## Documents
 
