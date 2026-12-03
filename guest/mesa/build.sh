@@ -85,6 +85,11 @@ if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols
         -Ddocumentation=false -Ddtd_validation=false
     ninja -C "$WL_SRC/build"
     meson install -C "$WL_SRC/build" --no-rebuild --quiet
+    # wayland-protocols generates enum headers for every protocol when it can
+    # find a scanner, so both builds must use the new one.
+    PATH=$WL_PREFIX/bin:$PATH
+    PKG_CONFIG_PATH=$WL_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+    export PATH PKG_CONFIG_PATH
     WP_SRC=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION
     WP_PREFIX=$WORK/wayland-protocols
     WP_TARBALL=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION.tar.xz
@@ -100,9 +105,8 @@ if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols
         --prefix="$WP_PREFIX" --libdir=lib --buildtype=release -Dtests=false
     ninja -C "$WP_SRC/build"
     meson install -C "$WP_SRC/build" --no-rebuild --quiet
-    PATH=$WL_PREFIX/bin:$PATH
-    PKG_CONFIG_PATH=$WL_PREFIX/lib/pkgconfig:$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
-    export PATH PKG_CONFIG_PATH
+    PKG_CONFIG_PATH=$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig:$PKG_CONFIG_PATH
+    export PKG_CONFIG_PATH
 fi
 
 # Turnip also gets the msm (DRM) backend: a KGSL-only build drops libdrm, and
