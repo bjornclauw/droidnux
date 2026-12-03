@@ -28,16 +28,23 @@ keep this page short enough to use as a checklist.
   3.2 Mesa 26.2.5)` with hardware compositing/WebGL/WebGPU. YouTube AV1 still decodes on the CPU;
   see [Video](docs/hardware-acceleration/video.md).
 - Firefox ESR renders WebRender on the GPU and keeps software video decode deliberately.
+- `5324669` backports the Zink MSRTSS transient fixes and bumps Mesa to `dn10`; `2286032`
+  documents the debug-overlay research. GitHub Actions run `47212688998` built the Mesa and
+  Flatpak artifacts; the Chrome Flatpak extension was installed and the WebGL test passed with 4×
+  MSAA and no snow. `Component.kt` points at the dn10 artifacts, but their GitHub release is not
+  published yet, so automatic component installation is still pending.
 - No PR and no upstream push. Changes are local and on `origin/feature/gpu-acceleration` only.
 
 ## Todo
 
-1. [ ] **Fix the Chrome WebGL glitch.** Root cause found: ANGLE's 4×AA canvas uses Zink's
+1. [x] **Fix the Chrome WebGL glitch.** Root cause found: ANGLE's 4×AA canvas uses Zink's
    emulated `GL_EXT_multisampled_render_to_texture`, and Mesa 26.2.5 never invalidates the
    multisample transient after transfer writes, so stale samples resolve as RGB snow.
-   - [x] Backport the two upstream Mesa 26.2.6 fixes as `0010`/`0011`; bump Mesa to `dn10`.
-   - [ ] Build/install the new Mesa and Flatpak GL extension, then re-test
-     `https://manthrax.github.io/mtx-gpuinfo/` with 4× MSAA and no snow.
+   `5324669` backports the two upstream Mesa 26.2.6 fixes as `0010`/`0011` and bumps Mesa to
+   `dn10`. GitHub Actions run `47212688998` built the component and Flatpak extensions; the dn10
+   Flatpak extension was installed and the page then ran at 4× MSAA with **0 glitch events in
+   60 s** and 54–55 FPS. Session Mesa is installed too; restart the desktop to load it there.
+   - [ ] Publish the `mesa-26.2.5-dn10` release so `Component.kt` can install it automatically.
 2. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
    [Debug overlay](docs/hardware-acceleration/debug-overlay.md).
    - [ ] Add the guest status endpoint: a KWin script plus `droidnux-statusd` writes
