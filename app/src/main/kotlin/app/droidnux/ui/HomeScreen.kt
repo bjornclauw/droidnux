@@ -104,8 +104,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -150,6 +148,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -251,13 +250,14 @@ private enum class Category(val title: Int, val icon: ImageVector, val group: In
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(state: AppState, viewModel: AppViewModel) {
-    // The pages side by side: only a tab moves between them, sliding to its page.
-    val pager = rememberPagerState { Tab.entries.size }
-    val tab = Tab.entries[pager.targetPage]
-    val scope = rememberCoroutineScope()
+    // One pane at a time. The next tab fades through in place: peers have no order, so no page
+    // slides past (Material's top-level transition).
+    var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val tab = Tab.entries[tabIndex]
+    val tabStates = rememberSaveableStateHolder()
     fun select(next: Tab) {
         ScreenDimmer.restore()
-        scope.launch { pager.animateScrollToPage(next.ordinal, animationSpec = tween(320, easing = Emphasized)) }
+        if (next.ordinal != tabIndex) tabIndex = next.ordinal
     }
     LaunchedEffect(tab) { ScreenDimmer.setTouchpadShown(tab == Tab.TOUCHPAD) }
     var category by rememberSaveable { mutableStateOf<Category?>(null) }
@@ -287,6 +287,8 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     val compact = isCompact()
     val short = isShort()
     val rail = useRail()
+    // The selected tab's indicator follows the fade to its place.
+    val indicator by animateFloatAsState(tab.ordinal.toFloat(), tween(240, easing = Emphasized), label = "tabIndicator")
     // Every cold start brings the Home's sections in one after another. A return from the
     // desktop leaves the Home as it is: no entrance over the state refresh it also does then.
     val entrance = remember { Animatable(0f) }
@@ -299,8 +301,8 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     val direction = LocalLayoutDirection.current
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val railWidth = if (short) RAIL_WIDTH_SHORT else RAIL_WIDTH
-    // The pages end where the navigation begins, so nothing can run under it. Only the padding
-    // changes with the orientation: the pager stays where it is in the tree and keeps its state.
+    // The tabs end where the navigation begins, so nothing can run under it. Only the padding
+    // changes with the orientation: the tab content stays where it is in the tree and keeps its state.
     val pages = when {
         !navShown -> Modifier
         rail -> Modifier.padding(end = railWidth + safe.calculateEndPadding(direction))
@@ -309,7 +311,12 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HorizontalPager(pager, Modifier.fillMaxSize().then(pages), userScrollEnabled = false) { page ->
+        AnimatedContent(
+            targetState = tab,
+            modifier = Modifier.fillMaxSize().then(pages),
+            transitionSpec = { tabTransition() },
+            label = "tab",
+        ) { current ->
             // The system's bar (or the keyboard) is under the page only when the navigation along the bottom isn't:
             // inside the pages' scrolling, so they run on to the edge.
             val system = if (navShown && !rail) 0.dp else safe.calculateBottomPadding()
@@ -318,15 +325,17 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
             val padding = PaddingValues(start = side, end = side, top = top, bottom = side + system)
             val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
-                when (Tab.entries[page]) {
-                    Tab.HOME -> HomeTab(
-                        state, viewModel, padding, updates, entrance,
-                        onUpdates = { category = Category.COMPONENTS; select(Tab.SETTINGS) },
-                        onOpenTouchpad = { if (Tab.TOUCHPAD != tab) select(Tab.TOUCHPAD) },
-                    )
-                    Tab.STORE -> StoreTab(state, viewModel, padding)
-                    Tab.SETTINGS -> SettingsTab(state, viewModel, padding, category, updates, onCategory = { category = it })
-                    Tab.TOUCHPAD -> TouchpadTab(padding)
+                tabStates.SaveableStateProvider(current.name) {
+                    when (current) {
+                        Tab.HOME -> HomeTab(
+                            state, viewModel, padding, updates, entrance,
+                            onUpdates = { category = Category.COMPONENTS; select(Tab.SETTINGS) },
+                            onOpenTouchpad = { if (Tab.TOUCHPAD != tab) select(Tab.TOUCHPAD) },
+                        )
+                        Tab.STORE -> StoreTab(state, viewModel, padding)
+                        Tab.SETTINGS -> SettingsTab(state, viewModel, padding, category, updates, onCategory = { category = it })
+                        Tab.TOUCHPAD -> TouchpadTab(padding)
+                    }
                 }
             }
         }
@@ -338,8 +347,8 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
         ) {
             NavBar(
                 current = tab,
-                // The indicator follows the pages, under the finger too.
-                position = { pager.currentPage + pager.currentPageOffsetFraction },
+                // The indicator slides to the chosen tab while the pane fades through.
+                position = { indicator },
                 badges = badges,
                 vertical = rail,
                 thickness = if (rail) railWidth else BAR_HEIGHT,
@@ -390,6 +399,12 @@ private fun Modifier.pressScale(interaction: InteractionSource, scale: Float = 0
 private fun <S> AnimatedContentTransitionScope<S>.textSwap(): ContentTransform =
     ((fadeIn(tween(210, 90)) + slideInVertically(tween(210, 90, Emphasized)) { it / 4 }) togetherWith
         (fadeOut(tween(90)) + slideOutVertically(tween(90)) { -it / 4 })).using(null)
+
+/** Material's top-level fade through: the pane fades out fast, the next fades and scales in. */
+private fun <S> AnimatedContentTransitionScope<S>.tabTransition(): ContentTransform =
+    ((fadeIn(tween(180, delayMillis = 40, easing = Emphasized)) +
+        scaleIn(tween(180, delayMillis = 40, easing = Emphasized), initialScale = 0.94f)) togetherWith
+        fadeOut(tween(80))).using(null)
 
 /** The yellow dot of an update waiting. */
 @Composable
