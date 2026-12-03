@@ -71,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,6 +117,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.droidnux.R
 import app.droidnux.color.DroidNuxPalette
+import app.droidnux.container.AppStore
 import app.droidnux.container.Component
 import app.droidnux.container.InstallProgress
 import app.droidnux.desktop.Account
@@ -214,7 +218,8 @@ fun WizardScreen(
                     3 -> AppsPage(state, viewModel, apps, { apps = it }, back = { step = 2 }) { step = 4 }
                     4 -> ChecksPage(
                         state,
-                        short = DESKTOP_BYTES + apps.mapNotNull(StoreCatalog::get).sumOf { it.sizeMb } * 1_000_000L - free,
+                        short = DESKTOP_BYTES + StoreCatalog.wizardItems(state.storeItems, apps)
+                            .sumOf { it.sizeMb(state.flathubSizes) * 1_000_000L } - free,
                         back = { step = 3 },
                     ) { actions.install(apps, wallpaper.ifEmpty { null }, wallpaperLight) }
                     else -> InstallPage(state, actions, wallpaper, wallpaperLight)
@@ -430,9 +435,15 @@ private fun AppsPage(
     val context = LocalContext.current
     val compact = isCompact()
     val columns = if (compact) 1 else 2
-    LaunchedEffect(Unit) { viewModel.loadStoreIcons() }
-    val megabytes = chosen.mapNotNull(StoreCatalog::get).sumOf { it.sizeMb }
-    val total = stringResource(R.string.wizard_apps_total, chosen.size, Formatter.formatShortFileSize(context, megabytes * 1_000_000L))
+    LaunchedEffect(Unit) {
+        viewModel.loadStoreCatalog()
+        viewModel.loadStoreIcons()
+    }
+    val popular = StoreCatalog.wizardItems(state.storeItems, StoreCatalog.WIZARD_POPULAR)
+    val more = StoreCatalog.wizardItems(state.storeItems, StoreCatalog.WIZARD_MORE)
+    val chosenItems = StoreCatalog.wizardItems(state.storeItems, chosen)
+    val megabytes = chosenItems.sumOf { it.sizeMb(state.flathubSizes) }
+    val total = stringResource(R.string.wizard_apps_total, chosenItems.size, Formatter.formatShortFileSize(context, megabytes * 1_000_000L))
     WizardPage(
         title = stringResource(R.string.wizard_apps_title),
         dot = 2,
@@ -444,21 +455,39 @@ private fun AppsPage(
             NextButton(R.string.action_next, onClick = onDone)
         },
     ) {
-        for ((header, apps) in listOf(R.string.wizard_apps_popular to StoreCatalog.WIZARD_POPULAR, R.string.wizard_apps_more to StoreCatalog.WIZARD_MORE)) {
+        for ((header, apps) in listOf(R.string.wizard_apps_popular to popular, R.string.wizard_apps_more to more)) {
             PageSection(header, first = header == R.string.wizard_apps_popular)
             apps.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { app ->
-                        val selected = app.id in chosen
-                        AppChoice(app, selected, state, viewModel, Modifier.weight(1f)) {
-                            onChange(if (selected) chosen - app.id else chosen + app.id)
+                        val selected = app.key in chosen
+                        key(app.key) {
+                            AppChoice(app, selected, state, viewModel, Modifier.weight(1f)) {
+                                onChange(if (selected) chosen - app.key else chosen + app.key)
+                            }
                         }
                     }
                     if (row.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
         }
+        Text(
+            stringResource(R.string.wizard_apps_later),
+            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
+}
+
+/** The rough size of a store app without one of its own: a Flathub or release download. */
+private const val UNKNOWN_APP_MB = 400
+
+/** The app's installed size, or Flathub's when the catalog has none. */
+private fun StoreItem.sizeMb(sizes: Map<String, Int>): Int {
+    val flatpak = if (flathub) packages.first().removePrefix(AppStore.FLATPAK) else null
+    return app?.sizeMb ?: flatpak?.let { sizes[it] }?.takeIf { it > 0 } ?: UNKNOWN_APP_MB
 }
 
 /** The Omarchy picker before the first desktop: Apply remembers it, Skip and Use default leave the DroidNux default. */
@@ -514,7 +543,8 @@ private fun WallpapersPage(
 }
 
 @Composable
-private fun AppChoice(app: StoreApp, selected: Boolean, state: AppState, viewModel: AppViewModel, modifier: Modifier, onToggle: () -> Unit) {
+private fun AppChoice(app: StoreItem, selected: Boolean, state: AppState, viewModel: AppViewModel, modifier: Modifier, onToggle: () -> Unit) {
+    LaunchedEffect(app.key) { viewModel.loadFlathubSize(app) }
     val background by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         label = "app",
@@ -527,22 +557,25 @@ private fun AppChoice(app: StoreApp, selected: Boolean, state: AppState, viewMod
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The store's icon (as in the Store), its initial on its color until downloaded.
-        val icon by produceState(viewModel.cachedIcon("store:${app.icon}"), state.storeIcons) {
+        val icon by produceState(viewModel.cachedIcon("store:${app.icon}"), state.storeIcons, app.icon) {
             value = withContext(Dispatchers.IO) { viewModel.storeIcon(app.icon) } ?: value
         }
         val bitmap = icon
         if (bitmap != null) {
             Image(bitmap.asImageBitmap(), null, Modifier.size(40.dp))
         } else {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Color(app.color)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Color(app.app?.color ?: 0xFF4A7FCF)), contentAlignment = Alignment.Center) {
                 Text(app.name.take(1), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             }
         }
         Column(Modifier.weight(1f)) {
             Text(app.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            val summary = app.app?.let { stringResource(it.summary) } ?: app.summary ?: app.catalog?.summary.orEmpty()
+            val size = Formatter.formatShortFileSize(LocalContext.current, app.sizeMb(state.flathubSizes) * 1_000_000L)
             Text(
-                Formatter.formatShortFileSize(LocalContext.current, app.sizeMb * 1_000_000L),
+                listOfNotNull(summary.takeIf { it.isNotEmpty() }, size).joinToString(" · "),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
         Checkbox(checked = selected, onCheckedChange = null)
@@ -960,10 +993,10 @@ private fun InstallSteps(state: AppState) {
     )
     StepRow(stringResource(R.string.install_gpu), state.components[Component.MESA.id])
     StepRow(stringResource(R.string.plasma_component), state.components[Component.PLASMA.id])
-    val apps = setup?.apps.orEmpty().mapNotNull(StoreCatalog::get)
+    val apps = StoreCatalog.wizardItems(state.storeItems, setup?.apps.orEmpty())
     if (apps.isNotEmpty()) {
-        val current = apps.indexOfFirst { state.storeJobs[it.id] is StoreJob.Running }
-        val failed = apps.filter { state.storeJobs[it.id] is StoreJob.Failed }
+        val current = apps.indexOfFirst { state.storeJobs[it.key] is StoreJob.Running }
+        val failed = apps.filter { state.storeJobs[it.key] is StoreJob.Failed }
         val done = setup?.done == true
         StepRow(
             stringResource(R.string.install_apps),
@@ -1065,13 +1098,13 @@ private fun overallProgress(state: AppState): Float {
     }
     val system = 0.15f * part(state.rootfs) + 0.75f * desktop +
         0.08f * part(state.components[Component.MESA.id]) + 0.02f * part(state.components[Component.PLASMA.id])
-    val apps = state.setup?.apps.orEmpty().mapNotNull(StoreCatalog::get)
+    val apps = StoreCatalog.wizardItems(state.storeItems, state.setup?.apps.orEmpty())
     return if (apps.isEmpty()) system else 0.7f * system + 0.3f * appsProgress(state, apps)
 }
 
 /** Share of the chosen [apps] installed: the ones done, and the running one's steps. */
-private fun appsProgress(state: AppState, apps: List<StoreApp>): Float = apps.sumOf { app ->
-    val job = state.storeJobs[app.id]
+private fun appsProgress(state: AppState, apps: List<StoreItem>): Float = apps.sumOf { app ->
+    val job = state.storeJobs[app.key]
     when {
         job is StoreJob.Running && job.total > 0 -> job.done.toDouble() / job.total
         job == null && app.packages.first() in state.packages -> 1.0

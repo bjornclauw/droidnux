@@ -421,6 +421,7 @@
     <string name="wizard_apps_text">Scegli le app da installare insieme al desktop. Potrai aggiungerne o toglierne altre dalla scheda App.</string>
     <string name="wizard_apps_popular">Più usate</string>
     <string name="wizard_apps_more">Altre</string>
+    <string name="wizard_apps_later">Molte altre potranno essere installate in seguito dalla scheda App.</string>
     <string name="install_apps">App</string>
     <string name="install_apps_now">%1$s · %2$d di %3$d</string>
     <string name="tab_home">Home</string>

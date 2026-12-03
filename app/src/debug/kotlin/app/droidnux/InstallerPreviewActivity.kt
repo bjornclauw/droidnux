@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.droidnux.container.Component
 import app.droidnux.container.InstallProgress
@@ -141,6 +142,7 @@ private fun PreviewChoice(title: String, text: String, onClick: () -> Unit) {
 private fun PreviewWizard(start: PreviewStart, onExit: () -> Unit) {
     val viewModel: AppViewModel = viewModel()
     val apps = remember { StoreCatalog.WIZARD_DEFAULT }
+    val store by viewModel.state.collectAsStateWithLifecycle()
     var mode by remember { mutableStateOf(start.mode) }
     var run by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf(previewState(mode, apps)) }
@@ -178,7 +180,12 @@ private fun PreviewWizard(start: PreviewStart, onExit: () -> Unit) {
         )
     }
 
-    WizardScreen(state = state, viewModel = viewModel, startStep = start.step, actions = actions)
+    WizardScreen(
+        state = state.copy(storeItems = store.storeItems, storeCatalog = store.storeCatalog),
+        viewModel = viewModel,
+        startStep = start.step,
+        actions = actions,
+    )
 }
 
 /** The installation's whole animation, in seconds. */

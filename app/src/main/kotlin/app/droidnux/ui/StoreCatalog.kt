@@ -192,9 +192,18 @@ object StoreCatalog {
     val FEATURED = listOf("code", "libreoffice", "gimp", "krita", "blender", "kdenlive").mapNotNull(::get)
 
     /** The first-run choice: the most used ones (the first three chosen), then other proposals. */
-    val WIZARD_POPULAR = listOf("code", "libreoffice", "gimp", "chromium").mapNotNull(::get)
-    val WIZARD_MORE = listOf("inkscape", "krita", "thunderbird", "kdenlive").mapNotNull(::get)
+    val WIZARD_POPULAR = listOf("code", "libreoffice", "gimp", "Google Chrome", "Obsidian", "chromium")
+    val WIZARD_MORE = listOf("inkscape", "krita", "thunderbird", "kdenlive", "SolidCraft")
     val WIZARD_DEFAULT = listOf("code", "libreoffice", "gimp")
+
+    /**
+     * The wizard's apps from the store's items, in [selectors] order: a store key ("code",
+     * "flatpak:com.google.Chrome.desktop") or a name ("Google Chrome", "SolidCraft").
+     */
+    fun wizardItems(items: List<StoreItem>, selectors: List<String>): List<StoreItem> =
+        selectors.mapNotNull { selector ->
+            items.firstOrNull { it.key == selector } ?: items.firstOrNull { it.name.equals(selector, ignoreCase = true) }
+        }
 }
 
 /**
@@ -238,8 +247,8 @@ data class StoreItem(
     /** The Flatpak remote ("flathub" or "artcraft-oci"), null for a Debian package. */
     val flatpakSource: String? get() = if (flathub) AppStore.flatpakRemote(packages.first().removePrefix(AppStore.FLATPAK)) else null
 
-    /** The store icon's name (see AppStore.downloadIcons); a Flathub app's is its AppStream id, the [key]. */
-    val icon: String get() = iconName ?: app?.icon ?: if (flathub) key else packages.first().removePrefix(AppStore.BACKPORTS)
+    /** The store icon's name (see AppStore.downloadIcons); a Flathub app's is its Flatpak id, not its AppStream key. */
+    val icon: String get() = iconName ?: app?.icon ?: packages.first().removePrefix(AppStore.BACKPORTS)
 
     companion object {
         fun curated(catalog: Map<String, AppCatalog.App>, flathub: Map<String, AppCatalog.App> = emptyMap()): List<StoreItem> =

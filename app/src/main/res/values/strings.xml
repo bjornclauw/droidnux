@@ -448,6 +448,7 @@
     <string name="wizard_apps_text">Choose the apps to install with the desktop. You can add or remove others from Apps.</string>
     <string name="wizard_apps_popular">Most used</string>
     <string name="wizard_apps_more">More</string>
+    <string name="wizard_apps_later">Many more can be installed later from the Apps tab.</string>
     <string name="install_apps">Apps</string>
     <string name="install_apps_now">%1$s · %2$d of %3$d</string>
     <string name="tab_home">Home</string>

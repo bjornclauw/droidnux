@@ -48,7 +48,9 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URL
 import java.util.Locale
+import org.json.JSONObject
 
 sealed interface InstallState {
     data object Checking : InstallState
@@ -167,6 +169,8 @@ data class AppState(
     /** Everything the store shows: its own apps first, then Debian's catalog once loaded. */
     val storeItems: List<StoreItem> = StoreItem.curated(emptyMap()),
     val storeCatalog: CatalogState = CatalogState.LOADING,
+    /** Installed size in MB of Flathub apps, by Flatpak id, once read from Flathub. */
+    val flathubSizes: Map<String, Int> = emptyMap(),
 ) {
     /** Something is being installed or removed (InstallService keeps the process alive meanwhile). */
     val installing: Boolean
@@ -209,6 +213,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // "-2": the icons of appstream.debian.org's catalog, not the archive's older ones.
     private val storeIconsDir = File(application.cacheDir, "store-icons-2")
     private var storeIconsJob: Job? = null
+    private val flathubSizeJobs = mutableSetOf<String>()
     private var catalogJob: Job? = null
     private val descriptionJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val sourceVersionJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -888,9 +893,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Reads a Flathub app's installed size once, for the wizard's size line. */
+    fun loadFlathubSize(item: StoreItem) {
+        if (!item.flathub) return
+        val id = item.packages.first().removePrefix(AppStore.FLATPAK)
+        if (id.isEmpty() || _state.value.flathubSizes.containsKey(id) || !flathubSizeJobs.add(id)) return
+        viewModelScope.launch {
+            val size = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = URL("https://flathub.org/api/v2/summary/$id").openStream().bufferedReader().use { it.readText() }
+                    (JSONObject(text).optLong("installed_size") / 1_000_000L).toInt()
+                }.getOrNull()
+            }
+            _state.update { it.copy(flathubSizes = it.flathubSizes + (id to (size ?: -1))) }
+            flathubSizeJobs -= id
+        }
+    }
+
     /** The store's icon called [name] (off the main thread), null until downloaded; a Flathub app's ("flatpak:<id>"), an ArtCraft app's ("artcraft:<slug>") or a URL's ("url:<address>") on demand. */
-    fun storeIcon(name: String): Bitmap? {
-        storeBitmaps.get("store:$name")?.let { return it }
+    fun storeIcon(name: String): Bitmap? {        storeBitmaps.get("store:$name")?.let { return it }
         val artcraft = name.removePrefix("artcraft:").takeIf { it != name }
         val id = name.removePrefix(AppStore.FLATPAK).takeIf { it != name && AppStore.isFlatpakId(it) }
         val url = name.removePrefix("url:").takeIf { it != name }
@@ -913,6 +934,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun sha1(text: String) =
         java.security.MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** The store item the wizard chose by [key]: a curated app, a Flathub app or a release. */
+    private fun wizardItem(key: String): StoreItem? = _state.value.storeItems.firstOrNull { it.key == key }
 
     /** First run: installs whatever is missing, in order, and stops at the first failure. */
     fun runSetup(
@@ -941,10 +965,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(setup = SetupState(SetupStep.APPS, apps = apps)) }
                 refreshPackages()
                 // The desktop works without them: a failed app stays failed in the store, the setup goes on.
-                for (app in apps.mapNotNull(StoreCatalog::get)) {
-                    if (app.packages.first() in _state.value.packages) continue
-                    if (runStoreJob(app.id, app.packages, remove = false)) {
-                        withContext(Dispatchers.IO) { storeLauncher(app.packages, app.launcher) }
+                for (item in apps.mapNotNull(::wizardItem)) {
+                    if (item.packages.first() in _state.value.packages) continue
+                    val installed = if (item.release != null) {
+                        runReleaseJob(item, update = false)
+                    } else {
+                        runStoreJob(item.key, item.packages, remove = false)
+                    }
+                    if (installed) {
+                        withContext(Dispatchers.IO) { storeLauncher(item.packages, item.app?.launcher) }
                             ?.let { setHomeApps(_state.value.homeApps + it) }
                     }
                 }
