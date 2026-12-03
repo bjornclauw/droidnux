@@ -30,6 +30,30 @@ keep this page short enough to use as a checklist.
 - Firefox ESR renders WebRender on the GPU and keeps software video decode deliberately.
 - No PR and no upstream push. Changes are local and on `origin/feature/gpu-acceleration` only.
 
+## Todo
+
+1. [ ] **Fix the Chrome WebGL glitch.** Root cause found: ANGLE's 4×AA canvas uses Zink's
+   emulated `GL_EXT_multisampled_render_to_texture`, and Mesa 26.2.5 never invalidates the
+   multisample transient after transfer writes, so stale samples resolve as RGB snow.
+   - [x] Backport the two upstream Mesa 26.2.6 fixes as `0010`/`0011`; bump Mesa to `dn10`.
+   - [ ] Build/install the new Mesa and Flatpak GL extension, then re-test
+     `https://manthrax.github.io/mtx-gpuinfo/` with 4× MSAA and no snow.
+2. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
+   [Debug overlay](docs/hardware-acceleration/debug-overlay.md).
+   - [ ] Add the guest status endpoint: a KWin script plus `droidnux-statusd` writes
+     `/tmp/.droidnux-gpu-status` with PID, caption, app id, fullscreen/maximized, geometry and a
+     timestamp.
+   - [ ] Read it from the phone only while an external desktop is active and the debug toggle is
+     on: about 1 Hz, staleness badge, off by default.
+   - [ ] Show the active window, the renderer verdict (Turnip/render node/software, Chrome GPU
+     child, `--use-gl=disabled`), the GPU-process CPU-time proxy and session FPS/frame time.
+   - [ ] Do not show a per-app GPU percentage; it does not exist on KGSL. Decide the optional
+     session GPU source (ADB sidecar, Shizuku or none) and add a **Linux desktop GPU (session)**
+     row only when that source supplies the per-UID `dumpsys gpu --gpuwork` value.
+   - [ ] Fix or hide the desktop stats overlay GPU tile, which is not usable on Android 16 because
+     SELinux denies KGSL sysfs to the app.
+   - [ ] Build, test, update the docs, commit and push to `origin/feature/gpu-acceleration`.
+
 ## Documents
 
 | Document | Contents |
@@ -38,8 +62,9 @@ keep this page short enough to use as a checklist.
 | [Video](docs/hardware-acceleration/video.md) | VP9-only VA-API, H.264 MediaCodec path, Firefox decode, AV1/VP9/YouTube and the SPS/PPS question |
 | [Flatpak](docs/hardware-acceleration/flatpak.md) | GL extension branches, private `/tmp`, AHB/VA sockets, scoped exposure and security |
 | [Chrome](docs/hardware-acceleration/chrome.md) | The libpci crash, the verified `chrome://gpu` result, browser checks, xdesx reference path and EGL config hazard |
+| [Debug overlay](docs/hardware-acceleration/debug-overlay.md) | Verified KWin active-window/PID path, what per-app data exists, the v1 design and its limits |
 | [Measurement](docs/hardware-acceleration/measurement.md) | Tools, commands, what to record, and the definition of a win |
-| [Roadmap](docs/hardware-acceleration/roadmap.md) | P0/P1/P2, open questions, corrections and the proposed phone-screen debug overlay |
+| [Roadmap](docs/hardware-acceleration/roadmap.md) | P0/P1/P2, open questions, corrections and the debug-overlay next step |
 | [Research](docs/hardware-acceleration/research.md) | DroidDeck, xdesx, Termux:VA, Chromium/Flatpak findings and sources |
 
 ## Measurement checklist
@@ -64,15 +89,26 @@ Run these before changing drivers, VA-API or compositor code. Details and expect
 - Flatpak GL only covers the runtime branches listed in `Component.kt`; other branches silently
   fall back to software.
 - Firefox video decode is software by a recorded CPU-cost decision, not a missing feature.
+- The desktop stats overlay's GPU tile reads KGSL `gpu_busy_percentage`, which Android 16 SELinux
+  denies to the app (and to adb shell: no `untrusted_app` allow in the vendor policy). The tile is
+  therefore not a usable source on the OnePlus; it needs hiding, relabelling or replacing with the
+  GPU-process CPU proxy.
 
-## Proposed phone-screen debug option
+## Phone-screen debug option
 
-The user wants a debug option on the phone while a Linux app is maximized, showing whether that
-app is on the GPU and some extra data. The design is recorded in
-[Roadmap](docs/hardware-acceleration/roadmap.md#developer-experience): active KWin window/pid,
-renderer and Turnip/render-node state, Chrome `--use-gl=disabled` and media decoder, FPS/frame
-time, GPU busy/clock and the client copy path. It needs a small session-side status endpoint and a
-phone Home/touchpad control; it is separate from the rendering fix.
+A debug option on the phone while a Linux app is maximized is **feasible in a reduced form**.
+Verified on the device: a KWin script can read the active window's `pid`, caption, app id and
+fullscreen/maximized state and push it to a small Python/Gio service, which writes a JSON status
+file. The phone can then inspect that process family in `/proc` for Turnip/render-node/software
+state and combine it with session-global frame timing. GPU load is different: Android 16 SELinux
+denies the app every KGSL sysfs read, including the global busy counter, so there is no in-app GPU
+percentage at all. Android's per-UID eBPF GPU work would give the desktop's GPU total (all guest
+apps share one UID), but `dumpsys gpu` is shell/`DUMP`-gated; it needs Shizuku, root or an ADB
+sidecar. The best app-reachable proxy is the GPU process's CPU-time slope, labelled as a proxy.
+
+Not available: per-app FPS, GPU time, dropped frames, decoder name and copy path. A browser's
+`chrome://gpu`/`media-internals` cannot be read from outside without launch flags. See
+[Debug overlay](docs/hardware-acceleration/debug-overlay.md) for the evidence and v1 design.
 
 ## Working rule
 

@@ -34,29 +34,26 @@ HEVC; AV1/MediaCodec; GLES1; encoding and VA post-processing; 10-bit/4:2:2; expl
 ## Developer experience
 
 The checker works in Konsole but is not convenient while an app is maximized on the monitor.
-A phone-screen debug option should show the active Linux window and its actual path, not just
-the session-wide renderer:
+Feasibility is now verified; the design and evidence are in [Debug overlay](debug-overlay.md).
+In short:
 
-- active KWin window: desktop id, caption, pid;
-- renderer and GPU path for that pid: Turnip/Zink, render node, software fallback;
-- Chrome `--use-gl=disabled` and `chrome://media-internals` decoder name when it is a browser;
-- FPS/frame time from the presenter, dropped frames, GPU busy/clock and memory;
-- a “copy” line for the client's buffer path where it can be attributed.
+- A KWin script reads the active window (`pid`, caption, app id, fullscreen/maximized) and pushes
+  JSON to a small Python/Gio service, which writes `/tmp/.droidnux-gpu-status`.
+- The phone reads that file only while the debug toggle is on, and computes the per-process
+  renderer verdict from `/proc` (Turnip/maps, render node, forced software, Chrome's GPU child and
+  `--use-gl=disabled`), reusing the checker's logic.
+- Session FPS/frame time, memory and battery come from `StatsSampler`; the app-reachable GPU proxy
+  is the GPU process's CPU-time slope, labelled as a proxy. There is no in-app GPU percentage:
+  Android 16 SELinux denies all KGSL sysfs reads, including the global counter, so the existing
+  stats overlay GPU tile is not usable on this device. `adb shell dumpsys gpu` has per-UID work and
+  per-PID memory but is shell/`DUMP`-gated, so the app needs Shizuku, root or an ADB sidecar for the
+  session number. Per-app FPS, GPU time, decoder state and copy path are **not** available (KGSL has
+  no per-client fdinfo/sysfs stats).
+- Put it in the phone Touchpad tab or Home controls, not only in `DesktopActivity`'s quick menu.
+  Read-only, off by default, about 1 Hz.
 
-Design constraints:
-
-- The phone UI runs in the app process; the active window and `/proc` live in the guest session.
-  It needs a small **session status endpoint** (a file or socket written by a guest helper and
-  read by the app), not a new Burrow for every refresh.
-- The helper must run as the desktop user inside the session to see the same processes and
-  environment; startup and lifetime belong in `droidnux-session`.
-- The overlay should be read-only and disabled by default. It must not run on every frame.
-- KWin gives the active window and pid; `droidnux-gpu-check` already knows how to inspect a pid.
-- A phone UI is only useful if it is reachable when the desktop is on the monitor, so it belongs
-  in the phone Home/touchpad controls, not only in `DesktopActivity`'s quick menu.
-
-This is separate from the rendering fix and should be its own change once the doc split and P0
-measurements are done.
+This is separate from the rendering fix and should be its own change once the P0 measurements are
+done.
 
 ## Open questions
 

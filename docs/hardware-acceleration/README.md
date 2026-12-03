@@ -8,6 +8,7 @@ index and measurement checklist.
 - [Video](video.md)
 - [Flatpak](flatpak.md)
 - [Chrome](chrome.md)
+- [Debug overlay](debug-overlay.md)
 - [Measurement](measurement.md)
 - [Roadmap](roadmap.md)
 - [Research](research.md)

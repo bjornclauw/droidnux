@@ -10,7 +10,8 @@ refresh rate, browser build and session for comparisons. Claims below are **[cod
 |---|---|---|
 | `droidnux-gpu-check` | EGL offscreen renderer, per-process Turnip/render-node/software signals, Chrome `--use-gl=disabled`, KWin support information, `vainfo` profiles | FPS, pacing, power, active decoder, per-client copy path |
 | `docs/gpu-check.md` | How to use it, browser pages, Flatpak limits, libpci note | — |
-| Desktop stats overlay | Presenter FPS and frame ms/max, KGSL GPU %, clock, memory, battery | Whole-pipeline timing; Adreno only; no per-app or decode |
+| Desktop stats overlay | Presenter FPS and frame ms/max, memory, battery | GPU % is expected empty on Android 16: SELinux denies KGSL sysfs to the app; whole-pipeline timing; no per-app or decode |
+| `dumpsys gpu --gpuwork` (adb shell) | Per-PID GPU memory; per-UID GPU active/inactive time (eBPF) | Shell/`DUMP`-gated; `run-as` fails; per-UID is session-wide, map is periodically cleared; no per-app load |
 | `DroidNux.WL` logs | `app buffer, no copies` vs `copied by the CPU`, fence presence | Needs `adb logcat`; no UI |
 | `chrome://gpu` / `chrome://media-internals` | Renderer/compositing state; per-stream decoder | Not a performance trace |
 | `vainfo`, `glxinfo`, `vulkaninfo` | Profiles and renderer strings | Not installed by default |
@@ -103,9 +104,10 @@ log; do not summarize from memory.
    vkcube --present_mode fifo
    ```
 
-   Record FPS vs refresh, avg/max frame time, GPU %, GPU clock, power/thermal state. The existing
-   research notes say this has not been measured fairly yet
-   (`research/burrow-vs-droiddeck.md:226-235`).
+   Record FPS vs refresh, avg/max frame time, per-UID GPU work from `adb shell dumpsys gpu`
+   (session-wide; the stats overlay's GPU tile is empty on Android 16), and power/thermal state.
+   Per-app GPU load is not available. The existing research notes say this has not been measured
+   fairly yet (`research/burrow-vs-droiddeck.md:226-235`).
 
 ## Definition of a win
 
@@ -113,7 +115,8 @@ Do not claim “hardware acceleration is faster” from driver selection alone. 
 
 - the exact app, codec, resolution, display mode and session;
 - the renderer/decoder actually used;
-- FPS and dropped frames, CPU and GPU busy/clock, and power where possible;
+- FPS and dropped frames, CPU time, per-UID GPU work (`dumpsys gpu`) and power where possible;
+  per-app GPU time is unavailable on this KGSL stack;
 - the before/after condition on the same device.
 
 For YouTube, “hardware” means `chrome://media-internals` names a hardware decoder, not a green
@@ -122,7 +125,7 @@ status in `chrome://gpu`.
 ## Proposed phone-screen debug overlay
 
 The user asked for a phone-side option while a Linux app is maximized, instead of running
-`droidnux-gpu-check` in a Konsole. That is a separate UI feature, recorded in
-[Roadmap](roadmap.md#developer-experience). It should reuse the same measurements, not replace
-them: active KWin window/pid, renderer, Turnip/render-node state, Chrome `--use-gl=disabled`,
-active video decoder, FPS/frame time and GPU busy/clock.
+`droidnux-gpu-check` in a Konsole. The feasibility work is in [Debug overlay](debug-overlay.md):
+active KWin window/pid, per-process Turnip/render-node/software state and session-global FPS/GPU
+data are retrievable; per-app FPS, GPU time, decoder state and copy path are not. The overlay
+should reuse these measurements, not replace them.
