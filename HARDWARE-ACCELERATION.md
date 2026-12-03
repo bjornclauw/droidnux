@@ -64,6 +64,13 @@ keep this page short enough to use as a checklist.
      SELinux denies KGSL sysfs to the app.
    - [ ] Build, test, update the docs, commit and push to `origin/feature/gpu-acceleration`.
 
+## Watch
+
+- [ ] Re-test Mesa **26.3.x** with `DROIDNUX_CHROME_MSRTSS=0`; its release notes list
+  `zink: emulated multisampled render to texture breaks the next draw`. Remove the Chrome override
+  only after the page stays clean without a pixel readback for several minutes. See
+  [Chrome](docs/hardware-acceleration/chrome.md#removing-the-override).
+
 ## Component update flow
 
 - `Component.kt` metadata is compiled into the APK today. An APK built before the dn10 bump only

@@ -70,6 +70,28 @@ uses that release base for Mesa only; Plasma still comes from upstream. Fully qu
 Chrome after the extension update: a new window in an already-running Chrome keeps the old
 extension loaded.
 
+## Removing the override
+
+The first real candidate is already visible in Mesa's release notes: **26.3.0** lists
+`zink: emulated multisampled render to texture breaks the next draw` under bug fixes, and
+26.3.1 includes that release. Test a 26.3.x build; do not remove the override from a release note
+alone. Mesa 26.2.6 looked like the fix too, but did not cover the visual race.
+
+`droidnux-bwrap` has a test switch:
+
+```sh
+flatpak override --user --env=DROIDNUX_CHROME_MSRTSS=0 com.google.Chrome
+# fully quit Chrome, reopen the page, watch it without a pixel readback
+flatpak override --user --unset-env=DROIDNUX_CHROME_MSRTSS com.google.Chrome
+```
+
+A candidate passes only when, with the override off and no detector, the page holds 4× MSAA
+without visible snow for several minutes, a second WebGL page is clean, FPS does not regress, and
+the desktop/other apps are unaffected. Then remove the override from `droidnux-bwrap`, and remove
+the 26.2.6 backport patches if 26.3.x already contains them. Re-check Mesa release notes/commits
+for `msrtss`, `multisampled`, `transient`, `resolve` and `zink`; also watch Chromium/ANGLE changes
+that might stop using the path.
+
 If the backport has to be disabled, `MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture`
 in a Chrome-only Flatpak environment is the measured fallback (0 glitches, 4× AA retained, no FPS
 cost). Neither change affects video decode; Chrome still uses VA-API and the Flatpak VA/AHB work is
