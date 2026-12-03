@@ -85,7 +85,7 @@ if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols
         --prefix="$WP_PREFIX" --libdir=lib --buildtype=release -Dtests=false
     ninja -C "$WP_SRC/build"
     meson install -C "$WP_SRC/build" --no-rebuild --quiet
-    PKG_CONFIG_PATH=$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig:$PKG_CONFIG_PATH
+    PKG_CONFIG_PATH=$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
     export PKG_CONFIG_PATH
 fi
 
