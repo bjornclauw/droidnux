@@ -25,7 +25,7 @@ import app.droidnux.container.InstallException
 import app.droidnux.desktop.DesktopSessionService
 import app.droidnux.desktop.DesktopSettings
 import app.droidnux.desktop.SessionKill
-import app.droidnux.desktop.SessionPause
+import app.droidnux.desktop.SessionState
 import app.droidnux.desktop.WallpaperTheme
 import app.droidnux.ui.theme.ThemeColor
 import app.droidnux.ui.theme.desktopSignature
@@ -296,8 +296,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // the Home is back by then. Apps still get their own services from getRunningServices.
         @Suppress("DEPRECATION")
         val services = getApplication<Application>().getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
-        val running = services.orEmpty().any { it.started && it.service.className == DesktopSessionService::class.java.name }
-        val paused = running && SessionPause.isPaused(getApplication())
+        val service = services.orEmpty().any { it.started && it.service.className == DesktopSessionService::class.java.name }
+        val session = SessionState.read(getApplication())
+        // A session from before the state file existed, or a killed one: the service tells.
+        val running = service && session != SessionState.STOPPED
+        val paused = running && session == SessionState.PAUSED
         val killed = SessionKill.pending(getApplication())
         _state.update { state -> state.copy(sessionRunning = running, sessionPaused = paused, sessionKilled = killed) }
     }

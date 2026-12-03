@@ -53,6 +53,8 @@ object ExternalDesktop : CapturedTouchpad.Input {
     private var launch: String? = null
     /** Failed presentation attempts since the last success. */
     private var showRetries = 0
+    /** The first look for a display after the app comes up: one already there is not a new plug. */
+    private var firstFind = true
 
     /** The presentation's surface and size, to attach again when the desktop process comes back. */
     private var lastSurface: Surface? = null
@@ -120,6 +122,7 @@ object ExternalDesktop : CapturedTouchpad.Input {
         displays = activity.getSystemService(DisplayManager::class.java).also {
             it.registerDisplayListener(displayListener, handler)
         }
+        firstFind = true
         findDisplay()
     }
 
@@ -459,6 +462,8 @@ object ExternalDesktop : CapturedTouchpad.Input {
         val found = manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
             .firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
         val previous = display
+        val first = firstFind
+        firstFind = false
         if (found != null && found.displayId == previous?.displayId) {
             // A replug can keep the id but replace the Display object; keep the fresh one.
             display = found
@@ -479,8 +484,9 @@ object ExternalDesktop : CapturedTouchpad.Input {
             // The system's own presentation (if any) is dismissed as ours takes the display.
             dismiss()
             stopped = false
-            // A monitor just plugged in takes the desktop, as before; the phone can switch back.
-            if (previous == null) setTarget(DisplayTarget.EXTERNAL)
+            // A monitor plugged in while the app runs takes the desktop. One already connected
+            // when the app starts leaves the target the user chose (the display switch).
+            if (previous == null && (!first || target == DisplayTarget.AUTO)) setTarget(DisplayTarget.EXTERNAL)
             show()
         }
     }

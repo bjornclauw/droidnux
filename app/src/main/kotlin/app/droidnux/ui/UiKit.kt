@@ -58,6 +58,10 @@ fun isCompact(): Boolean = LocalConfiguration.current.screenWidthDp < 600
 @Composable
 fun isShort(): Boolean = LocalConfiguration.current.screenHeightDp < 480
 
+/** A tablet: the device icon in the Home says so, and the layout has room for more. */
+@Composable
+fun isTablet(): Boolean = LocalConfiguration.current.smallestScreenWidthDp >= 600
+
 /** Navigation on the side (a wide or sideways screen) instead of along the bottom. */
 @Composable
 fun useRail(): Boolean = LocalConfiguration.current.let { it.screenWidthDp >= 600 || it.screenWidthDp > it.screenHeightDp }

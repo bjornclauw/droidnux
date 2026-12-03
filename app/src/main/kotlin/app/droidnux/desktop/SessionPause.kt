@@ -16,13 +16,10 @@ import java.io.File
 object SessionPause {
     private const val TAG = "DroidNux.Session"
 
-    /** Exists while the session is paused; the Home (another process) reads it. */
-    fun file(context: Context) = File(context.filesDir, "session-paused")
-
-    fun isPaused(context: Context) = file(context).exists()
+    fun isPaused(context: Context) = SessionState.read(context) == SessionState.PAUSED
 
     fun pause(context: Context) {
-        file(context).createNewFile()
+        SessionState.write(context, SessionState.PAUSED)
         AudioFocus.setPaused(true)
         CameraInput.setPaused(true)
         Log.i(TAG, "paused ${signal(context, OsConstants.SIGSTOP)} guest processes")
@@ -30,7 +27,8 @@ object SessionPause {
 
     /** Continues a paused session; nothing if it is not paused. */
     fun resume(context: Context) {
-        if (!file(context).delete()) return
+        if (!isPaused(context)) return
+        SessionState.write(context, SessionState.RUNNING)
         Log.i(TAG, "resumed ${signal(context, OsConstants.SIGCONT)} guest processes")
         AudioFocus.setPaused(false)
         CameraInput.setPaused(false)

@@ -24,6 +24,7 @@ import app.droidnux.container.DesktopEnvironment
 import app.droidnux.container.Distro
 import app.droidnux.display.AudioFocus
 import app.droidnux.display.AudioVolume
+import app.droidnux.display.DisplayServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +55,14 @@ class DesktopSessionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             endDesktop()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_PAUSE) {
+            if (session != null) pauseSession()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESUME) {
+            if (session != null) SessionPause.resume(this)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_EXTERNAL) {
@@ -105,7 +114,7 @@ class DesktopSessionService : Service() {
             }.also { registerReceiver(it, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
         }
         if (network == null) network = NetworkReporter(this, rootfs, scope).also { it.start() }
-        SessionPause.file(this).delete() // left by a process that died paused
+        SessionState.write(this, SessionState.RUNNING)
         val settings = DesktopSettings.load(this)
         if (drives == null) drives = RemovableDrives(this, rootfs, settings.user, scope).also { it.start() }
         val verbose = BuildConfig.DIAGNOSTIC || settings.logs
@@ -153,11 +162,31 @@ class DesktopSessionService : Service() {
     }
 
     /**
+     * The desktop's picture first, while the session still draws, then the pause:
+     * the Home shows that picture until it resumes.
+     */
+    private fun pauseSession() {
+        if (SessionPause.isPaused(this)) return
+        val current = session ?: return
+        val width = DisplayServer.width
+        val height = DisplayServer.height
+        if (DisplayServer.running && width > 0 && height > 0) {
+            DesktopThumbnail.save(this, width, height) {
+                // The session may have ended while the picture was taken.
+                if (session === current) SessionPause.pause(this)
+            }
+        } else {
+            SessionPause.pause(this)
+        }
+    }
+
+    /**
      * Ends everything: the guest (Burrow kills all its processes when it
      * exits), the desktop activity, and this process with the display server.
      */
     private fun endDesktop() {
         stopSession()
+        SessionState.write(this, SessionState.STOPPED)
         // While the desktop is still on screen: Android lets a visible app start an activity.
         if (restart) {
             startActivity(Intent(this, MainActivity::class.java)
@@ -238,6 +267,8 @@ class DesktopSessionService : Service() {
         private const val CHANNEL = "session"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.droidnux.action.STOP_SESSION"
+        private const val ACTION_PAUSE = "app.droidnux.action.PAUSE_SESSION"
+        private const val ACTION_RESUME = "app.droidnux.action.RESUME_SESSION"
         private const val ACTION_EXTERNAL = "app.droidnux.action.SESSION_EXTERNAL"
         private const val EXTRA_LAYOUT = "layout"
         private const val EXTRA_EXTERNAL = "external"
@@ -246,6 +277,16 @@ class DesktopSessionService : Service() {
         /** Ends the session, as the notification's Stop action does. */
         fun stop(context: Context) {
             context.startService(Intent(context, DesktopSessionService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Pauses the session, saving the desktop's picture first. */
+        fun pause(context: Context) {
+            context.startService(Intent(context, DesktopSessionService::class.java).setAction(ACTION_PAUSE))
+        }
+
+        /** Continues a paused session. */
+        fun resume(context: Context) {
+            context.startService(Intent(context, DesktopSessionService::class.java).setAction(ACTION_RESUME))
         }
 
         /** Where the session's notification leads: the app's Home on a monitor, the phone's desktop otherwise. */

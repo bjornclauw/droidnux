@@ -74,6 +74,8 @@
     <string name="home_ready">Pronto</string>
     <string name="home_paused">In pausa</string>
     <string name="home_paused_text">Debian 13 · Plasma · nessun consumo</string>
+    <string name="home_pause">Metti in pausa il desktop</string>
+    <string name="home_resume">Riprendi il desktop</string>
     <string name="home_running_external">In esecuzione sul monitor esterno</string>
     <string name="home_external_connected">Monitor esterno collegato</string>
     <string name="home_start_on_monitor">Avvia sul monitor esterno</string>

@@ -52,6 +52,7 @@ import app.droidnux.ui.ScreenDimmer
 import app.droidnux.ui.WizardScreen
 import app.droidnux.ui.theme.DroidNuxTheme
 import app.droidnux.ui.theme.ThemeColor
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,6 +109,12 @@ class MainActivity : ComponentActivity() {
                     ExternalDesktop.phonePreferred,
                 ) {
                     viewModel.refreshSession()
+                    // The presentation's surface attaches after it is shown: a paused session
+                    // resumes there, and the Home reads the new state once that has happened.
+                    if (ExternalDesktop.connected && !ExternalDesktop.phonePreferred && ExternalDesktop.active) {
+                        delay(1200)
+                        viewModel.refreshSession()
+                    }
                 }
                 // Dim the phone while the monitor has the desktop; the monitor's own window stays bright.
                 val externalActive = ExternalDesktop.connected && !ExternalDesktop.phonePreferred && ExternalDesktop.active

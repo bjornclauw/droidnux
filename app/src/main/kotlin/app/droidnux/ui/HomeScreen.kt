@@ -109,6 +109,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -204,7 +205,6 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import app.droidnux.MainActivity
 import app.droidnux.BuildConfig
 import app.droidnux.R
@@ -287,15 +287,11 @@ fun HomeScreen(state: AppState, viewModel: AppViewModel) {
     val compact = isCompact()
     val short = isShort()
     val rail = useRail()
-    // Every return to the app (from the desktop too) brings the Home's sections in one after another.
-    // Hidden from the first frame and again once out of sight, so no frame shows the sections before they come in.
+    // Every cold start brings the Home's sections in one after another. A return from the
+    // desktop leaves the Home as it is: no entrance over the state refresh it also does then.
     val entrance = remember { Animatable(0f) }
-    LifecycleResumeEffect(Unit) {
-        val play = scope.launch { entrance.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing)) }
-        onPauseOrDispose { play.cancel() }
-    }
-    LifecycleStartEffect(Unit) {
-        onStopOrDispose { scope.launch { entrance.snapTo(0f) } }
+    LaunchedEffect(Unit) {
+        entrance.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing))
     }
 
     // Away while the keyboard is up: the window shrinks for it, and the bar would ride up on it.
@@ -364,6 +360,9 @@ private const val ENTRANCE_ITEM_MS = 300
 private const val ENTRANCE_STAGGER_MS = 50
 private const val ENTRANCE_MS = ENTRANCE_ITEM_MS + 3 * ENTRANCE_STAGGER_MS
 
+// Longer than the actions' exit: the stop spinner stays until its button has left.
+private const val ACTIONS_EXIT_MS = 350L
+
 /** Rises and fades in when [progress] reaches the [index]th section's turn. */
 private fun Modifier.entrance(progress: Animatable<Float, AnimationVector1D>, index: Int) = graphicsLayer {
     val t = ((progress.value * ENTRANCE_MS - index * ENTRANCE_STAGGER_MS) / ENTRANCE_ITEM_MS).coerceIn(0f, 1f)
@@ -387,10 +386,10 @@ private fun Modifier.pressScale(interaction: InteractionSource, scale: Float = 0
     }
 }
 
-/** A label changing: the old one leaves upwards, the new one rises in. */
+/** A label changing: the old one leaves upwards, the new one rises in. The content area keeps its size. */
 private fun <S> AnimatedContentTransitionScope<S>.textSwap(): ContentTransform =
-    (fadeIn(tween(210, 90)) + slideInVertically(tween(210, 90, Emphasized)) { it / 4 }) togetherWith
-        (fadeOut(tween(90)) + slideOutVertically(tween(90)) { -it / 4 })
+    ((fadeIn(tween(210, 90)) + slideInVertically(tween(210, 90, Emphasized)) { it / 4 }) togetherWith
+        (fadeOut(tween(90)) + slideOutVertically(tween(90)) { -it / 4 })).using(null)
 
 /** The yellow dot of an update waiting. */
 @Composable
@@ -622,25 +621,86 @@ private fun Hero(
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val externalConnected = ExternalDesktop.connected
     val externalActive = ExternalDesktop.active
+    val onMonitor = externalActive || (externalConnected && !ExternalDesktop.phonePreferred)
     val externalMode = externalConnected && !ExternalDesktop.phonePreferred
+    val scope = rememberCoroutineScope()
+    var confirmStop by remember { mutableStateOf(false) }
+    // From "Exit" until the session is gone.
+    var stopping by remember { mutableStateOf(false) }
+    // A pause or resume the desktop process has not written yet.
+    var pausing by remember { mutableStateOf(false) }
+    // A just-shown monitor presentation resumes the session; do not read a pause from before its
+    // surface attached as the state now. A cold start already sees the attached state.
+    var settling by remember { mutableStateOf(false) }
+    var wasExternalActive by remember { mutableStateOf(externalActive) }
+    LaunchedEffect(externalActive) {
+        if (externalActive && !wasExternalActive) {
+            settling = true
+            delay(1200)
+            settling = false
+        }
+        wasExternalActive = externalActive
+    }
+    val live = state.sessionRunning || ExternalDesktop.running || externalActive
+    val paused = state.sessionPaused && !stopping && !(externalActive && settling)
+    val openLabel = when {
+        paused -> R.string.action_resume_paused
+        externalActive -> R.string.action_open_touchpad
+        externalMode -> R.string.home_start_on_monitor
+        else -> R.string.action_open_desktop
+    }
+    fun resume() {
+        when {
+            externalActive -> DesktopSessionService.resume(context)
+            externalMode -> ExternalDesktop.open()
+            else -> openDesktop(context, view, bounds)
+        }
+        if (externalActive || externalMode) {
+            // The desktop writes the new state when it resumes; read it, then stop waiting.
+            scope.launch {
+                repeat(20) {
+                    delay(100)
+                    viewModel.refreshSession()
+                    if (!viewModel.state.value.sessionPaused) return@launch
+                }
+            }
+        }
+    }
     val open = {
         when {
-            // On the monitor already: the phone's controls for it are the useful next screen.
+            paused -> resume()
             externalActive -> onOpenTouchpad()
             externalMode -> ExternalDesktop.open()
             else -> openDesktop(context, view, bounds)
         }
     }
-    val scope = rememberCoroutineScope()
-    var confirmStop by remember { mutableStateOf(false) }
-    // From "Exit" until the session is gone.
-    var stopping by remember { mutableStateOf(false) }
-    val live = state.sessionRunning || ExternalDesktop.running || externalActive || stopping
-    val paused = state.sessionPaused && !stopping && !externalActive
-    val openLabel = when {
-        externalActive -> R.string.action_open_touchpad
-        externalMode -> R.string.home_start_on_monitor
-        else -> R.string.action_open_desktop
+    fun togglePause() {
+        if (stopping || pausing || !live) return
+        pausing = true
+        val toPause = !paused
+        if (toPause) DesktopSessionService.pause(context) else DesktopSessionService.resume(context)
+        scope.launch {
+            repeat(30) {
+                delay(100)
+                viewModel.refreshSession()
+                if (viewModel.state.value.sessionPaused == toPause) {
+                    pausing = false
+                    return@launch
+                }
+            }
+            pausing = false
+        }
+    }
+    // The spinner stays until the actions have left, then the next session starts clean.
+    LaunchedEffect(live) {
+        if (live) {
+            stopping = false
+            pausing = false
+        } else {
+            delay(ACTIONS_EXIT_MS)
+            stopping = false
+            pausing = false
+        }
     }
     // Paused: the picture greys out, frozen as the desktop is.
     val frozen by animateFloatAsState(if (paused) 1f else 0f, tween(400), label = "frozen")
@@ -689,7 +749,7 @@ private fun Hero(
                     label = "dot",
                 )
                 Box(Modifier.size(10.dp)) {
-                    if (live && !paused) Halo(dot, period = if (stopping) 900 else 2400)
+                    if (live && !paused && !stopping) Halo(dot, period = 2400)
                     Box(Modifier.matchParentSize().clip(CircleShape).background(dot))
                 }
                 Column(Modifier.weight(1f)) {
@@ -701,14 +761,15 @@ private fun Hero(
                             else -> R.string.home_ready
                         },
                         transitionSpec = { textSwap() },
+                        modifier = Modifier.fillMaxWidth(),
                         label = "status",
                     ) { Text(stringResource(it), fontSize = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Text(
                         stringResource(
                             when {
+                                paused -> R.string.home_paused_text
                                 externalActive -> R.string.home_running_external
                                 externalConnected -> R.string.home_external_connected
-                                paused -> R.string.home_paused_text
                                 else -> R.string.home_title
                             },
                         ),
@@ -716,15 +777,14 @@ private fun Hero(
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // A monitor in reach, at a glance: filled while it shows the desktop, outlined while idle.
-                if (externalConnected) {
-                    Icon(
-                        Icons.Monitor,
-                        contentDescription = stringResource(if (externalActive) R.string.touchpad_on_display else R.string.home_external_connected),
-                        tint = if (externalActive) RunningColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(if (compact) 18.dp else 20.dp),
-                    )
-                }
+                // Where the desktop goes: the active target green, the monitor only when there is one.
+                DisplaySwitch(
+                    onMonitor = onMonitor,
+                    connected = externalConnected,
+                    enabled = !stopping,
+                    onPhone = { if (onMonitor) ExternalDesktop.switchToPhone(context) },
+                    onMonitorClick = { if (!onMonitor) ExternalDesktop.switchToMonitor() },
+                )
             }
         }
         val openButton = @Composable { modifier: Modifier ->
@@ -733,90 +793,96 @@ private fun Hero(
                 onClick = open, modifier = modifier.height(48.dp).pressScale(press), shape = ControlShape,
                 contentPadding = PaddingValues(horizontal = 16.dp), interactionSource = press,
             ) {
-                Icon(if (externalActive) Icons.Trackpad else Icons.Play, null, modifier = Modifier.size(22.dp))
+                Icon(if (externalActive && !paused) Icons.Trackpad else Icons.Play, null, modifier = Modifier.size(22.dp))
                 val action = when {
+                    paused -> R.string.action_resume_paused
                     externalActive -> R.string.action_open_touchpad
                     externalMode -> R.string.home_start_on_monitor
-                    paused -> R.string.action_resume_paused
                     live -> R.string.action_resume_desktop
                     else -> R.string.action_open_desktop
                 }
-                AnimatedContent(action, transitionSpec = { textSwap() }, label = "open") { text ->
+                AnimatedContent(
+                    action,
+                    transitionSpec = { textSwap() },
+                    modifier = Modifier.padding(start = 8.dp).weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                    label = "open",
+                ) { text ->
                     Text(
                         stringResource(text),
                         fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp),
                     )
                 }
             }
         }
-        // Grows in beside the button while the session runs; a wheel while it stops.
-        val stop = @Composable {
-            AnimatedVisibility(
-                live,
-                enter = expandHorizontally(tween(350, easing = Emphasized)) + fadeIn() +
-                    scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.6f),
-                exit = shrinkHorizontally(tween(350, easing = Emphasized)) + fadeOut(tween(200)) + scaleOut(tween(350), targetScale = 0.6f),
+        // Fixed 48 dp slots: the open button keeps its width whether the session actions show or not.
+        val pauseButton = @Composable {
+            val press = remember { MutableInteractionSource() }
+            FilledTonalIconButton(
+                onClick = { togglePause() },
+                modifier = Modifier.size(48.dp).pressScale(press),
+                enabled = !stopping,
+                shape = ControlShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
+                interactionSource = press,
             ) {
-                val press = remember { MutableInteractionSource() }
-                FilledTonalIconButton(
-                    onClick = { if (!stopping) confirmStop = true },
-                    modifier = Modifier.size(48.dp).pressScale(press),
-                    shape = ControlShape,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
-                    interactionSource = press,
-                ) {
-                    if (stopping) {
-                        CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.4.dp)
-                    } else {
-                        Icon(Icons.Stop, stringResource(R.string.home_stop))
-                    }
-                }
-            }
-        }
-        // Moves the desktop between the phone and the monitor; shown whenever one is connected.
-        val switch = @Composable {
-            AnimatedVisibility(
-                externalConnected && !stopping,
-                enter = expandHorizontally(tween(350, easing = Emphasized)) + fadeIn() +
-                    scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.6f),
-                exit = shrinkHorizontally(tween(350, easing = Emphasized)) + fadeOut(tween(200)) + scaleOut(tween(350), targetScale = 0.6f),
-            ) {
-                val press = remember { MutableInteractionSource() }
-                val onMonitor = externalActive || !ExternalDesktop.phonePreferred
-                FilledTonalIconButton(
-                    onClick = {
-                        if (onMonitor) ExternalDesktop.switchToPhone(context) else ExternalDesktop.switchToMonitor()
-                    },
-                    modifier = Modifier.size(48.dp).pressScale(press),
-                    shape = ControlShape,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
-                    interactionSource = press,
-                ) {
+                if (pausing) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.4.dp)
+                } else {
                     Icon(
-                        if (onMonitor) Icons.Phone else Icons.Monitor,
-                        contentDescription = stringResource(if (onMonitor) R.string.home_switch_to_phone else R.string.home_switch_to_monitor),
+                        if (paused) Icons.Play else Icons.Pause,
+                        stringResource(if (paused) R.string.home_resume else R.string.home_pause),
                     )
                 }
+            }
+        }
+        // A wheel while it stops.
+        val stopButton = @Composable {
+            val press = remember { MutableInteractionSource() }
+            FilledTonalIconButton(
+                onClick = { if (!stopping) confirmStop = true },
+                modifier = Modifier.size(48.dp).pressScale(press),
+                shape = ControlShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.16f), contentColor = Color.White),
+                interactionSource = press,
+            ) {
+                if (stopping) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.4.dp)
+                } else {
+                    Icon(Icons.Stop, stringResource(R.string.home_stop))
+                }
+            }
+        }
+        val slot: @Composable (Boolean, @Composable () -> Unit) -> Unit = { visible, content ->
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                AnimatedVisibility(
+                    visible,
+                    enter = fadeIn(tween(200)) + scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.6f),
+                    exit = fadeOut(tween(150)) + scaleOut(tween(200), targetScale = 0.6f),
+                ) { content() }
+            }
+        }
+        val actions = @Composable {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                slot(live && !stopping) { pauseButton() }
+                slot(live) { stopButton() }
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(if (compact) 12.dp else 20.dp)) {
             if (wide) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     status(Modifier.weight(1f))
-                    switch()
-                    stop()
+                    actions()
                     openButton(Modifier.width(240.dp))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     status(Modifier)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         openButton(Modifier.weight(1f))
-                        switch()
-                        stop()
+                        actions()
                     }
                 }
             }
@@ -832,19 +898,75 @@ private fun Hero(
                     confirmStop = false
                     stopping = true
                     if (ExternalDesktop.running) ExternalDesktop.stop() else DesktopSessionService.stop(context)
-                    // The desktop's process takes a moment to go.
+                    // The desktop's process takes a moment to go; the spinner stays while it does.
                     scope.launch {
-                        for (attempt in 1..10) {
-                            delay(500)
-                            viewModel.refresh()
-                            if (!viewModel.state.value.sessionRunning) break
+                        for (attempt in 1..20) {
+                            delay(250)
+                            viewModel.refreshSession()
+                            if (!viewModel.state.value.sessionRunning && !ExternalDesktop.running) break
                         }
-                        stopping = false
                     }
                 }) { Text(stringResource(R.string.menu_exit_confirm), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+}
+
+/** The phone (or tablet) and monitor targets: the active one green, tapping the other switches. */
+@Composable
+private fun DisplaySwitch(
+    onMonitor: Boolean,
+    connected: Boolean,
+    enabled: Boolean,
+    onPhone: () -> Unit,
+    onMonitorClick: () -> Unit,
+) {
+    Row(
+        Modifier.height(30.dp).clip(ControlShape).background(Color.White.copy(alpha = 0.14f)).padding(1.dp).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DisplayTarget(
+            icon = if (isTablet()) Icons.Tablet else Icons.Phone,
+            selected = !onMonitor,
+            enabled = enabled,
+            description = stringResource(R.string.home_switch_to_phone),
+            onClick = onPhone,
+        )
+        AnimatedVisibility(
+            connected,
+            enter = expandHorizontally(tween(250, easing = Emphasized)) + fadeIn(tween(150)),
+            exit = shrinkHorizontally(tween(250, easing = Emphasized)) + fadeOut(tween(150)),
+        ) {
+            DisplayTarget(
+                icon = Icons.Monitor,
+                selected = onMonitor,
+                enabled = enabled,
+                description = stringResource(R.string.home_switch_to_monitor),
+                onClick = onMonitorClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DisplayTarget(
+    icon: ImageVector,
+    selected: Boolean,
+    enabled: Boolean,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val color by animateColorAsState(
+        if (selected) RunningColor else Color.White.copy(alpha = 0.72f), tween(200), label = "target",
+    )
+    Box(
+        Modifier.size(width = 32.dp, height = 28.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { if (!selected) onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = color, modifier = Modifier.size(18.dp))
     }
 }
 

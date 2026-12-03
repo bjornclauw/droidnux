@@ -239,19 +239,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
             then?.invoke()
             return
         }
-        val width = surfaceWidth
-        val height = surfaceHeight
-        Thread {
-            runCatching {
-                val pixels = DisplayServer.snapshot(width, height) ?: return@runCatching
-                val bitmap = android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888)
-                val file = thumbnailFile(this)
-                val temp = java.io.File(file.path + ".new")
-                temp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP_LOSSY, 90, it) }
-                temp.renameTo(file)
-            }.onFailure { Log.w(TAG, "cannot save the desktop's thumbnail", it) }
-            then?.let { handler.post(it) }
-        }.start()
+        DesktopThumbnail.save(this, surfaceWidth, surfaceHeight, then)
     }
 
     /** Settings changed in the app while the desktop was in the background apply on return. */
@@ -1127,7 +1115,7 @@ class DesktopActivity : Activity(), SurfaceHolder.Callback {
         private const val GESTURE_EXCLUSION_DP = 200
 
         /** The last picture of the desktop (see saveThumbnail), shown on the home screen. */
-        fun thumbnailFile(context: android.content.Context) = java.io.File(context.filesDir, "desktop-thumbnail.webp")
+        fun thumbnailFile(context: android.content.Context) = DesktopThumbnail.file(context)
 
         /** String extra: desktop id of a Linux app to start in the session. */
         const val EXTRA_LAUNCH = "app.droidnux.desktop.LAUNCH"

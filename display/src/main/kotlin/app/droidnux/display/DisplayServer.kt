@@ -16,15 +16,31 @@ object DisplayServer {
 
     val running: Boolean get() = nativeRunning()
 
+    /** The desktop's current size in pixels, 0 until it starts. */
+    @Volatile var width = 0
+        private set
+    @Volatile var height = 0
+        private set
+
     /**
      * Starts the server for the container whose root filesystem is [rootfs]:
      * the socket is its /tmp/wayland-[display] (/tmp is the session's
      * XDG_RUNTIME_DIR).
      */
-    fun start(rootfs: File, width: Int, height: Int, display: Int = 0): Boolean =
-        nativeStart(File(rootfs, "tmp").apply { mkdirs() }.absolutePath, display, width, height)
+    fun start(rootfs: File, width: Int, height: Int, display: Int = 0): Boolean {
+        val started = nativeStart(File(rootfs, "tmp").apply { mkdirs() }.absolutePath, display, width, height)
+        if (started) {
+            this.width = width
+            this.height = height
+        }
+        return started
+    }
 
-    fun resize(width: Int, height: Int) = nativeResize(width, height)
+    fun resize(width: Int, height: Int) {
+        this.width = width
+        this.height = height
+        nativeResize(width, height)
+    }
 
     /** Repaints the whole desktop, e.g. right after [Presenter.attach]. */
     fun redraw() = nativeRedraw()

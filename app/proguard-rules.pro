@@ -11,3 +11,11 @@
     void scaleFromWayland(float);
     void clipboardFromDesktop(byte[]);
 }
+
+# Called by name from native code.
+-keepclassmembers class app.droidnux.display.CameraInput {
+    static void onPermissionNeeded();
+}
+
+# DynamicColor references Error Prone annotations at compile time only.
+-dontwarn com.google.errorprone.annotations.**
