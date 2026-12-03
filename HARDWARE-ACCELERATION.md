@@ -42,8 +42,9 @@ keep this page short enough to use as a checklist.
    multisample transient after transfer writes, so stale samples resolve as RGB snow.
    `5324669` backports the two upstream Mesa 26.2.6 fixes as `0010`/`0011` and bumps Mesa to
    `dn10`. GitHub Actions run `47212688998` built the component and Flatpak extensions; the dn10
-   Flatpak extension was installed and the page then ran at 4× MSAA with **0 glitch events in
-   60 s** and 54–55 FPS. Session Mesa is installed too; restart the desktop to load it there.
+   Flatpak extension was installed and the page then ran at 4× MSAA with **0 glitch events in two
+   60 s runs** and 50–55 FPS; the user confirmed the visible snow is gone. Session Mesa is
+   installed too; restart the desktop to load it there.
    - [ ] Publish the `mesa-26.2.5-dn10` release so `Component.kt` can install it automatically.
 2. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
    [Debug overlay](docs/hardware-acceleration/debug-overlay.md).

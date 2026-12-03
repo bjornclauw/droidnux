@@ -57,10 +57,11 @@ the session Mesa and the Flatpak GL extension because both build the same tree. 
 per-device gating: non-KGSL/software devices never select Zink. The rebuilt component has not been
 run yet; the mechanism is proven by the extension-override test, but the backport still needs a
 build and the page test. That test is now done for the Flatpak extension: after installing the
-dn10 extension, Chrome reported `samples: 4` on the Zink renderer and an in-page frame-diff
-detector saw **0 glitch events in 60 s** (max 112 changed pixels) at 54–55 FPS. The session Mesa
-was installed as well; restart the desktop to use it in KWin/Firefox. Automatic installation still
-needs the `mesa-26.2.5-dn10` release artifacts at the URLs in `Component.kt`.
+dn10 extension, Chrome reported `samples: 4` on the Zink renderer. Two independent 60 s
+frame-diff runs saw **0 glitch events** (max 112 and 87 changed pixels) at 50–55 FPS, and the user
+confirmed the visible snow is gone. The session Mesa was installed as well; restart the desktop
+to use it in KWin/Firefox. Automatic installation still needs the `mesa-26.2.5-dn10` release
+artifacts at the URLs in `Component.kt`.
 
 If the backport has to be disabled, `MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture`
 in a Chrome-only Flatpak environment is the measured fallback (0 glitches, 4× AA retained, no FPS
