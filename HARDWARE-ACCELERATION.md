@@ -4,7 +4,7 @@ summary: Index and measurement checklist for DroidNux hardware acceleration on `
 type: working-document
 status: open
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Hardware acceleration support
@@ -33,6 +33,7 @@ keep this page short enough to use as a checklist.
   patches are kept. `build.sh` builds wayland-protocols 1.49 because Debian trixie and the
   Freedesktop SDKs are older. The Chrome-only MSRTSS override was removed after the 26.3.1 test.
   `Component.kt` points Mesa at the fork release `mesa-26.3.1-dn1`; Plasma still uses upstream.
+  The fix is on `origin/feature/gpu-acceleration` (`26918e5`).
 - No PR and no upstream push. Changes are local and on `origin/feature/gpu-acceleration` only.
 
 ## Todo
