@@ -59,6 +59,10 @@ GL_EXTENSION_VARIABLES = {
     "GBM_BACKENDS_PATH": GL_EXTENSION + "/lib/gbm",
     "FD_DEV_FEATURES": "enable_tp_ubwc_flag_hint=1",
 }
+# Chrome 158's ANGLE 4xAA path still shows Zink MSRTSS snow on KGSL even with
+# the 26.2.6 transient-validity backport. Hide only that extension for Chrome;
+# ANGLE falls back to the classic 4x resolve (samples stay 4) without the snow.
+CHROME_MSRTSS_FIX = "-GL_EXT_multisampled_render_to_texture"
 SETTINGS = {
     "--setenv": 2, "--unsetenv": 1, "--chdir": 1, "--info-fd": 1, "--json-status-fd": 1, "--block-fd": 1,
     "--userns-block-fd": 1, "--sync-fd": 1, "--seccomp": 1, "--add-seccomp-fd": 1, "--argv0": 1,
@@ -293,6 +297,9 @@ def main():
             loader = "/usr/lib/aarch64-linux-gnu/libvulkan.so.1"
             if os.path.isfile(root + loader):
                 env["LD_PRELOAD"] = " ".join(filter(None, (loader, env.get("LD_PRELOAD"))))
+            if env.get("FLATPAK_ID") == "com.google.Chrome":
+                previous = env.get("MESA_EXTENSION_OVERRIDE")
+                env["MESA_EXTENSION_OVERRIDE"] = ",".join(filter(None, (previous, CHROME_MSRTSS_FIX)))
         else:
             env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
 

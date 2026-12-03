@@ -25,6 +25,11 @@ or **[inferred]**.
 Chrome Flatpak's renderer is hardware after the libpci fix; see [Chrome](chrome.md). This does
 not mean every runtime branch is covered or that video decode works. **[code]**
 
+`droidnux-bwrap` also hides `GL_EXT_multisampled_render_to_texture` from Chrome only
+(`FLATPAK_ID=com.google.Chrome`) when the DroidNux GL extension is present. This is the MSRTSS
+snow workaround described in [Chrome](chrome.md); other Flatpak apps and the software fallback
+are untouched.
+
 ## Why video sockets are missing
 
 The app creates its sockets in the guest's `/tmp`:

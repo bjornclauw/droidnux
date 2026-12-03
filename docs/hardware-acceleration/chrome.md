@@ -49,21 +49,26 @@ created the transient for the whole mip chain and never invalidated it after tra
 stale samples were resolved. Hiding that extension removes the corruption, proving the path, but
 loses the fast MSRTSS path.
 
-Mesa 26.2.6 fixes it in two Zink-only commits: `2bf03ed979e` (create the transient with only the
-attached level) and `f6ff9f2f5a4` (invalidate it after transfer writes), listed in the
-[Mesa 26.2.6 release notes](https://docs.mesa3d.org/relnotes/26.2.6.html). Both are backported as
-`guest/mesa/patches/0010-*` and `0011-*`; the component revision is now `dn10`. The fix applies to
-the session Mesa and the Flatpak GL extension because both build the same tree. It needs no
-per-device gating: non-KGSL/software devices never select Zink. The rebuilt component has not been
-run yet; the mechanism is proven by the extension-override test, but the backport still needs a
-build and the page test. That test is now done for the Flatpak extension: after installing the
-dn10 extension, Chrome reported `samples: 4` on the Zink renderer. Two independent 60 s
-frame-diff runs saw **0 glitch events** (max 112 and 87 changed pixels) at 50–55 FPS, and the user
-confirmed the visible snow is gone. The session Mesa was installed as well; restart the desktop
-to use it in KWin/Firefox. The `mesa-26.2.5-dn10` artifacts are published on the
-`bjornclauw/droidnux` fork and `Component.kt` now uses that release base for Mesa only; Plasma
-still comes from upstream. Fully quit and reopen Chrome after the extension update: a new window
-in an already-running Chrome keeps the old extension loaded.
+Mesa 26.2.6 fixes the transient-validity part in two Zink-only commits: `2bf03ed979e` (create the
+transient with only the attached level) and `f6ff9f2f5a4` (invalidate it after transfer writes),
+listed in the [Mesa 26.2.6 release notes](https://docs.mesa3d.org/relnotes/26.2.6.html). Both are
+backported as `guest/mesa/patches/0010-*` and `0011-*`; the component revision is `dn10`. On this
+KGSL/Zink stack the backport alone still shows the visible snow. A frame-diff detector that reads
+pixels stops the glitch while it runs, so zero-event detector runs are false negatives.
+
+The reliable fix is Chrome-only and lives in DroidNux: `droidnux-bwrap` sets
+`MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture` when
+`FLATPAK_ID=com.google.Chrome` and the DroidNux GL extension is active. ANGLE falls back to the
+classic 4× resolve; `samples` stays 4, the snow is gone, and FPS is unchanged at 50–55. Control
+test: with the override the page is clean; without it the glitch returns. The normal Chrome
+profile launched through the patched `droidnux-bwrap` was then confirmed clean, not only the test
+profile. The backport is kept (it fixes the underlying transient validity for other cases), but
+the override is the shipped workaround until Zink/Turnip handles this MSRTSS path correctly.
+
+The `mesa-26.2.5-dn10` artifacts are published on the `bjornclauw/droidnux` fork and `Component.kt`
+uses that release base for Mesa only; Plasma still comes from upstream. Fully quit and reopen
+Chrome after the extension update: a new window in an already-running Chrome keeps the old
+extension loaded.
 
 If the backport has to be disabled, `MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture`
 in a Chrome-only Flatpak environment is the measured fallback (0 glitches, 4× AA retained, no FPS

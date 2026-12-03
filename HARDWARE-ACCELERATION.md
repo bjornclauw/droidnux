@@ -30,21 +30,21 @@ keep this page short enough to use as a checklist.
 - Firefox ESR renders WebRender on the GPU and keeps software video decode deliberately.
 - `5324669` backports the Zink MSRTSS transient fixes and bumps Mesa to `dn10`; `2286032`
   documents the debug-overlay research. GitHub Actions run `47212688998` built the Mesa and
-  Flatpak artifacts; the Chrome Flatpak extension was installed and the WebGL test passed with 4×
-  MSAA and no snow. `Component.kt` points at the dn10 artifacts, but their GitHub release is not
-  published yet, so automatic component installation is still pending.
+  Flatpak artifacts. The Chrome-only MSRTSS override in `droidnux-bwrap` is the working fix; the
+  backport alone still glitches on KGSL. `Component.kt` now points Mesa at the fork release
+  `mesa-26.2.5-dn10`; Plasma still uses upstream.
 - No PR and no upstream push. Changes are local and on `origin/feature/gpu-acceleration` only.
 
 ## Todo
 
-1. [x] **Fix the Chrome WebGL glitch.** Root cause found: ANGLE's 4×AA canvas uses Zink's
-   emulated `GL_EXT_multisampled_render_to_texture`, and Mesa 26.2.5 never invalidates the
-   multisample transient after transfer writes, so stale samples resolve as RGB snow.
-   `5324669` backports the two upstream Mesa 26.2.6 fixes as `0010`/`0011` and bumps Mesa to
-   `dn10`. GitHub Actions run `47212688998` built the component and Flatpak extensions; the dn10
-   Flatpak extension was installed and the page then ran at 4× MSAA with **0 glitch events in two
-   60 s runs** and 50–55 FPS; the user confirmed the visible snow is gone. Session Mesa is
-   installed too; restart the desktop to load it there.
+1. [x] **Fix the Chrome WebGL glitch.** ANGLE's 4×AA canvas hit Zink's emulated
+   `GL_EXT_multisampled_render_to_texture`; Mesa 26.2.6's transient-validity fixes are backported
+   as `0010`/`0011` and Mesa is `dn10`. The backport alone still glitches on KGSL, and a
+   frame-reading detector stops it, so detector zeros are false negatives. The shipped fix is
+   DroidNux-side: `droidnux-bwrap` hides that extension from Chrome only when
+   `FLATPAK_ID=com.google.Chrome`. With the override the page is clean at 4× MSAA and 50–55 FPS;
+   without it the snow returns. The control test confirms both directions, and the normal Chrome
+   profile launched through the patched wrapper was confirmed clean.
    - [x] Publish the `mesa-26.2.5-dn10` release on `bjornclauw/droidnux`; `Component.kt` uses it
      for Mesa only. The app APK must contain the new component metadata (it is hardcoded today), so
      updating an old APK's component list still shows dn9; install the rebuilt APK first.
