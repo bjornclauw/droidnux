@@ -40,6 +40,29 @@ Ozone platform: wayland
 No Chrome flags were needed; the default Flatpak launcher works. `droidnux-gpu-check chrome`
 now detects a GPU process with `--use-gl=disabled` and labels it as a software fallback. **[device]**
 
+## WebGL MSAA snow on Zink (fix backported for dn10)
+
+Chrome's 4×AA WebGL canvas turned the `MeshNormalMaterial` torus on
+<https://manthrax.github.io/mtx-gpuinfo/> into random RGB snow every few seconds. Firefox was
+stable. The cause was Zink's emulation of `GL_EXT_multisampled_render_to_texture`: Mesa 26.2.5
+created the transient for the whole mip chain and never invalidated it after transfer writes, so
+stale samples were resolved. Hiding that extension removes the corruption, proving the path, but
+loses the fast MSRTSS path.
+
+Mesa 26.2.6 fixes it in two Zink-only commits: `2bf03ed979e` (create the transient with only the
+attached level) and `f6ff9f2f5a4` (invalidate it after transfer writes), listed in the
+[Mesa 26.2.6 release notes](https://docs.mesa3d.org/relnotes/26.2.6.html). Both are backported as
+`guest/mesa/patches/0010-*` and `0011-*`; the component revision is now `dn10`. The fix applies to
+the session Mesa and the Flatpak GL extension because both build the same tree. It needs no
+per-device gating: non-KGSL/software devices never select Zink. The rebuilt component has not been
+run yet; the mechanism is proven by the extension-override test, but the backport still needs a
+build and the page test.
+
+If the backport has to be disabled, `MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture`
+in a Chrome-only Flatpak environment is the measured fallback (0 glitches, 4× AA retained, no FPS
+cost). Neither change affects video decode; Chrome still uses VA-API and the Flatpak VA/AHB work is
+separate. See [Video](video.md) and [Flatpak](flatpak.md).
+
 ## Reading Chrome correctly
 
 - `chrome://gpu` → Graphics Feature Status, Driver Information, `GL_RENDERER`, GPU process crash
