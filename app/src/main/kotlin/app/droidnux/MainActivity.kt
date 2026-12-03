@@ -118,6 +118,10 @@ class MainActivity : ComponentActivity() {
                 }
                 // Dim the phone while the monitor has the desktop; the monitor's own window stays bright.
                 val externalActive = ExternalDesktop.connected && !ExternalDesktop.phonePreferred && ExternalDesktop.active
+                // A paused desktop keeps its picture on the monitor, with a small tag over it.
+                LaunchedEffect(state.sessionPaused) {
+                    ExternalDesktop.setPaused(state.sessionPaused)
+                }
                 LaunchedEffect(externalActive) {
                     ScreenDimmer.configure(DesktopSettings.load(this@MainActivity).screenDimSeconds, externalActive)
                 }

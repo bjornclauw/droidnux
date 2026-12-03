@@ -222,6 +222,11 @@ object ExternalDesktop : CapturedTouchpad.Input {
 
     fun screenshot() = runCatching { host?.screenshot() }.onFailure { Log.w(TAG, "screenshot: $it") }
 
+    /** The session paused or resumed: the monitor keeps the picture, with a small tag while paused. */
+    fun setPaused(paused: Boolean) {
+        presentation?.setPaused(paused)
+    }
+
     // -- The presentation --------------------------------------------------
 
     private fun show() {

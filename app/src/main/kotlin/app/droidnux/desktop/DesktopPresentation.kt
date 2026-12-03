@@ -3,16 +3,24 @@ package app.droidnux.desktop
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Display
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.isVisible
+import app.droidnux.R
+import kotlin.math.roundToInt
 
 /**
  * The Linux desktop's window on an external display. It is a plain surface: the
@@ -29,6 +37,7 @@ class DesktopPresentation(
 ) : Presentation(context, display) {
 
     private lateinit var surfaceView: SurfaceView
+    private lateinit var pausedOverlay: View
 
     /** Keys held here: their release may not come (the window lost the focus). */
     private val keysDown = mutableSetOf<Int>()
@@ -58,13 +67,70 @@ class DesktopPresentation(
             setOnCapturedPointerListener { _, event -> onCapturedPointer(event) }
             setOnTouchListener { _, event -> onTouch(event) }
         }
+        pausedOverlay = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(16), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(PAUSED_BACKGROUND)
+                setStroke(dp(1), PAUSED_STROKE)
+            }
+            isClickable = false
+            isFocusable = false
+            visibility = View.GONE
+            alpha = 0f
+            contentDescription = context.getString(R.string.home_paused)
+            addView(pauseBar(rightMargin = dp(3)))
+            addView(pauseBar(rightMargin = dp(10)))
+            addView(TextView(context).apply {
+                text = context.getString(R.string.home_paused)
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                letterSpacing = 0.03f
+            })
+        }
         root.addView(surfaceView)
+        root.addView(
+            pausedOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            ).apply { topMargin = dp(24) },
+        )
         setContentView(root)
         window?.apply {
             addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+
+    /** A small tag for a paused desktop: its picture stays, the tag fades in over the top edge. */
+    fun setPaused(paused: Boolean) {
+        if (!::pausedOverlay.isInitialized) return
+        val shown = pausedOverlay.isVisible
+        if (paused == shown && pausedOverlay.alpha == if (paused) 1f else 0f) return
+        pausedOverlay.animate().cancel()
+        if (paused) {
+            if (!shown) {
+                pausedOverlay.visibility = View.VISIBLE
+                pausedOverlay.alpha = 0f
+            }
+            pausedOverlay.animate().alpha(1f).setDuration(PAUSED_FADE_IN_MS).start()
+        } else {
+            pausedOverlay.animate().alpha(0f).setDuration(PAUSED_FADE_OUT_MS).withEndAction {
+                pausedOverlay.visibility = View.GONE
+            }.start()
+        }
+    }
+
+    private fun pauseBar(rightMargin: Int) = View(context).apply {
+        setBackgroundColor(PAUSED_COLOR)
+        layoutParams = LinearLayout.LayoutParams(dp(3), dp(14)).apply { this.rightMargin = rightMargin }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
     override fun onStart() {
         super.onStart()
@@ -198,6 +264,13 @@ class DesktopPresentation(
         const val TOUCH_UP = 2
         const val TOUCH_FRAME = 3
         const val TOUCH_CANCEL = 4
+
+        // Plasma's paused amber, then a dark tag that stays readable over any picture.
+        val PAUSED_COLOR = 0xFFF2C46D.toInt()
+        val PAUSED_BACKGROUND = 0xCC141414.toInt()
+        val PAUSED_STROKE = 0x33FFFFFF
+        const val PAUSED_FADE_IN_MS = 180L
+        const val PAUSED_FADE_OUT_MS = 140L
 
         val VOLUME_KEYS = setOf(
             KeyEvent.KEYCODE_VOLUME_UP,
