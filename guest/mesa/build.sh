@@ -63,9 +63,28 @@ for p in "$HERE"/patches/*.patch; do
 done
 
 # Mesa 26.3's Wayland WSI uses the color-management-v1 protocol, so it needs
-# wayland-protocols 1.49; Debian trixie has 1.44 and the Freedesktop SDK 1.48.
-# Build a private copy rather than require a newer distro or runtime.
+# wayland-protocols 1.49; its "frozen" attributes also need wayland-scanner
+# 1.25, while Debian trixie has 1.44/1.23 and the Freedesktop SDK 1.48/1.24.
+# Build private copies rather than require a newer distro or runtime.
 if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols; then
+    WL_SRC=$WORK/wayland-$WAYLAND_VERSION
+    WL_PREFIX=$WORK/wayland
+    WL_TARBALL=$WORK/wayland-$WAYLAND_VERSION.tar.xz
+    if [ ! -f "$WL_TARBALL" ]; then
+        curl -fL --retry 3 -o "$WL_TARBALL.part" \
+            "https://gitlab.freedesktop.org/wayland/wayland/-/releases/$WAYLAND_VERSION/downloads/wayland-$WAYLAND_VERSION.tar.xz"
+        mv "$WL_TARBALL.part" "$WL_TARBALL"
+    fi
+    echo "$WAYLAND_SHA256  $WL_TARBALL" | sha256sum -c -
+    rm -rf "$WL_SRC" "$WL_PREFIX"
+    tar -xJf "$WL_TARBALL" -C "$WORK"
+    # Only the scanner: Mesa links against the runtime's libwayland.
+    meson setup "$WL_SRC/build" "$WL_SRC" \
+        --prefix="$WL_PREFIX" --libdir=lib --buildtype=release \
+        -Dlibraries=false -Dscanner=true -Dtests=false \
+        -Ddocumentation=false -Ddtd_validation=false
+    ninja -C "$WL_SRC/build"
+    meson install -C "$WL_SRC/build" --no-rebuild --quiet
     WP_SRC=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION
     WP_PREFIX=$WORK/wayland-protocols
     WP_TARBALL=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION.tar.xz
@@ -81,8 +100,9 @@ if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols
         --prefix="$WP_PREFIX" --libdir=lib --buildtype=release -Dtests=false
     ninja -C "$WP_SRC/build"
     meson install -C "$WP_SRC/build" --no-rebuild --quiet
-    PKG_CONFIG_PATH=$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
-    export PKG_CONFIG_PATH
+    PATH=$WL_PREFIX/bin:$PATH
+    PKG_CONFIG_PATH=$WL_PREFIX/lib/pkgconfig:$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+    export PATH PKG_CONFIG_PATH
 fi
 
 # Turnip also gets the msm (DRM) backend: a KGSL-only build drops libdrm, and
