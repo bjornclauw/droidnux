@@ -32,7 +32,7 @@ OpenGL: Enabled
 Rasterization: Hardware accelerated
 WebGL: Hardware accelerated
 WebGPU: Hardware accelerated
-GL_RENDERER: ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.2.5)
+GL_RENDERER: ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.3.1)
 GL implementation parts: (gl=egl-angle,angle=opengl)
 Ozone platform: wayland
 ```
@@ -40,7 +40,7 @@ Ozone platform: wayland
 No Chrome flags were needed; the default Flatpak launcher works. `droidnux-gpu-check chrome`
 now detects a GPU process with `--use-gl=disabled` and labels it as a software fallback. **[device]**
 
-## WebGL MSAA snow on Zink (fix backported for dn10)
+## WebGL MSAA snow on Zink (fixed in Mesa 26.3.1)
 
 Chrome's 4×AA WebGL canvas turned the `MeshNormalMaterial` torus on
 <https://manthrax.github.io/mtx-gpuinfo/> into random RGB snow every few seconds. Firefox was
@@ -49,53 +49,31 @@ created the transient for the whole mip chain and never invalidated it after tra
 stale samples were resolved. Hiding that extension removes the corruption, proving the path, but
 loses the fast MSRTSS path.
 
-Mesa 26.2.6 fixes the transient-validity part in two Zink-only commits: `2bf03ed979e` (create the
-transient with only the attached level) and `f6ff9f2f5a4` (invalidate it after transfer writes),
-listed in the [Mesa 26.2.6 release notes](https://docs.mesa3d.org/relnotes/26.2.6.html). Both are
-backported as `guest/mesa/patches/0010-*` and `0011-*`; the component revision is `dn10`. On this
-KGSL/Zink stack the backport alone still shows the visible snow. A frame-diff detector that reads
-pixels stops the glitch while it runs, so zero-event detector runs are false negatives.
+Mesa 26.2.6 fixed the transient-validity part in two Zink-only commits: `2bf03ed979e` (create the
+transient with only the attached level) and `f6ff9f2f5a4` (invalidate it after transfer writes).
+The dn10 backport of those commits did not stop the visible snow on KGSL: the remaining race was a
+separate Zink bug, `zink: emulated multisampled render to texture breaks the next draw`, fixed in
+Mesa 26.3.0 and included in 26.3.1. A frame-diff detector that reads pixels stops the glitch while
+it runs, so zero-event detector runs are false negatives; the test has to be visual.
 
-The reliable fix is Chrome-only and lives in DroidNux: `droidnux-bwrap` sets
-`MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture` when
-`FLATPAK_ID=com.google.Chrome` and the DroidNux GL extension is active. ANGLE falls back to the
-classic 4× resolve; `samples` stays 4, the snow is gone, and FPS is unchanged at 50–55. Control
-test: with the override the page is clean; without it the glitch returns. The normal Chrome
-profile launched through the patched `droidnux-bwrap` was then confirmed clean, not only the test
-profile. The backport is kept (it fixes the underlying transient validity for other cases), but
-the override is the shipped workaround until Zink/Turnip handles this MSRTSS path correctly.
+26.3.1-dn1 was tested on the OnePlus with the Chrome extension at 26.3.1 and the old test switch
+`DROIDNUX_CHROME_MSRTSS=0`. The `chrome://gpu` report says `GL_RENDERER: ANGLE (Mesa, zink Vulkan
+1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.3.1)`, Max MSAA 4,
+`GL_EXT_multisampled_render_to_texture` present, `disableMultisampledRenderToTexture` disabled, GPU
+process crash count 0. The page held 4× MSAA at 52–54 FPS with no snow for several minutes, and two
+windows of the same benchmark were clean. The Chrome-only override and its test switch are
+therefore removed from `droidnux-bwrap`; no Chrome flags are used.
 
-The `mesa-26.2.5-dn10` artifacts are published on the `bjornclauw/droidnux` fork and `Component.kt`
+The `mesa-26.3.1-dn1` artifacts are published on the `bjornclauw/droidnux` fork and `Component.kt`
 uses that release base for Mesa only; Plasma still comes from upstream. Fully quit and reopen
 Chrome after the extension update: a new window in an already-running Chrome keeps the old
 extension loaded.
 
-## Removing the override
-
-The first real candidate is already visible in Mesa's release notes: **26.3.0** lists
-`zink: emulated multisampled render to texture breaks the next draw` under bug fixes, and
-26.3.1 includes that release. Test a 26.3.x build; do not remove the override from a release note
-alone. Mesa 26.2.6 looked like the fix too, but did not cover the visual race.
-
-`droidnux-bwrap` has a test switch:
-
-```sh
-flatpak override --user --env=DROIDNUX_CHROME_MSRTSS=0 com.google.Chrome
-# fully quit Chrome, reopen the page, watch it without a pixel readback
-flatpak override --user --unset-env=DROIDNUX_CHROME_MSRTSS com.google.Chrome
-```
-
-A candidate passes only when, with the override off and no detector, the page holds 4× MSAA
-without visible snow for several minutes, a second WebGL page is clean, FPS does not regress, and
-the desktop/other apps are unaffected. Then remove the override from `droidnux-bwrap`, and remove
-the 26.2.6 backport patches if 26.3.x already contains them. Re-check Mesa release notes/commits
-for `msrtss`, `multisampled`, `transient`, `resolve` and `zink`; also watch Chromium/ANGLE changes
-that might stop using the path.
-
-If the backport has to be disabled, `MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture`
-in a Chrome-only Flatpak environment is the measured fallback (0 glitches, 4× AA retained, no FPS
-cost). Neither change affects video decode; Chrome still uses VA-API and the Flatpak VA/AHB work is
-separate. See [Video](video.md) and [Flatpak](flatpak.md).
+If a future Mesa regresses this path, the measured fallback is
+`MESA_EXTENSION_OVERRIDE=-GL_EXT_multisampled_render_to_texture` in a Chrome-only Flatpak
+environment: ANGLE then uses the classic 4× resolve, 0 glitches, no FPS cost. Do not add a
+detector: it hides the race. Neither change affects video decode; Chrome still uses VA-API and the
+Flatpak VA/AHB work is separate. See [Video](video.md) and [Flatpak](flatpak.md).
 
 ## Reading Chrome correctly
 

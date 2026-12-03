@@ -25,29 +25,28 @@ keep this page short enough to use as a checklist.
   exit. The Burrow submodule is clean.
 - Chrome 158 Flatpak was verified on the OnePlus (Adreno 840): GPU process crash count 0;
   `chrome://gpu` reports `ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES
-  3.2 Mesa 26.2.5)` with hardware compositing/WebGL/WebGPU. YouTube AV1 still decodes on the CPU;
+  3.2 Mesa 26.3.1)` with hardware compositing/WebGL/WebGPU. YouTube AV1 still decodes on the CPU;
   see [Video](docs/hardware-acceleration/video.md).
 - Firefox ESR renders WebRender on the GPU and keeps software video decode deliberately.
-- `5324669` backports the Zink MSRTSS transient fixes and bumps Mesa to `dn10`; `2286032`
-  documents the debug-overlay research. GitHub Actions run `47212688998` built the Mesa and
-  Flatpak artifacts. The Chrome-only MSRTSS override in `droidnux-bwrap` is the working fix; the
-  backport alone still glitches on KGSL. `Component.kt` now points Mesa at the fork release
-  `mesa-26.2.5-dn10`; Plasma still uses upstream.
+- Mesa is `26.3.1-dn1`: the 26.2.6 MSRTSS transients (`0010`/`0011`) and the KGSL timestamp poll
+  (`0006`) are upstream in 26.3.1 and their patches are dropped; the other eight WSI/Turnip/Zink
+  patches are kept. `build.sh` builds wayland-protocols 1.49 because Debian trixie and the
+  Freedesktop SDKs are older. The Chrome-only MSRTSS override was removed after the 26.3.1 test.
+  `Component.kt` points Mesa at the fork release `mesa-26.3.1-dn1`; Plasma still uses upstream.
 - No PR and no upstream push. Changes are local and on `origin/feature/gpu-acceleration` only.
 
 ## Todo
 
 1. [x] **Fix the Chrome WebGL glitch.** ANGLE's 4×AA canvas hit Zink's emulated
-   `GL_EXT_multisampled_render_to_texture`; Mesa 26.2.6's transient-validity fixes are backported
-   as `0010`/`0011` and Mesa is `dn10`. The backport alone still glitches on KGSL, and a
-   frame-reading detector stops it, so detector zeros are false negatives. The shipped fix is
-   DroidNux-side: `droidnux-bwrap` hides that extension from Chrome only when
-   `FLATPAK_ID=com.google.Chrome`. With the override the page is clean at 4× MSAA and 50–55 FPS;
-   without it the snow returns. The control test confirms both directions, and the normal Chrome
-   profile launched through the patched wrapper was confirmed clean.
-   - [x] Publish the `mesa-26.2.5-dn10` release on `bjornclauw/droidnux`; `Component.kt` uses it
+   `GL_EXT_multisampled_render_to_texture`. Mesa 26.2.6's transient-validity backport was not
+   enough on KGSL; Mesa 26.3.0's `zink: emulated multisampled render to texture breaks the next
+   draw` fixed the remaining race, and 26.3.1 includes it. Tested with the Chrome extension at
+   `26.3.1-dn1` and `DROIDNUX_CHROME_MSRTSS=0`: 4× MSAA, 52–54 FPS, no snow for several minutes,
+   two benchmark windows clean, `chrome://gpu` hardware accelerated. The override and test switch
+   are removed from `droidnux-bwrap`; no Chrome flags are used.
+   - [x] Publish the `mesa-26.3.1-dn1` release on `bjornclauw/droidnux`; `Component.kt` uses it
      for Mesa only. The app APK must contain the new component metadata (it is hardcoded today), so
-     updating an old APK's component list still shows dn9; install the rebuilt APK first.
+     updating an old APK's component list still shows the older Mesa; install the rebuilt APK first.
 2. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
    [Debug overlay](docs/hardware-acceleration/debug-overlay.md).
    - [ ] Add the guest status endpoint: a KWin script plus `droidnux-statusd` writes
@@ -66,15 +65,16 @@ keep this page short enough to use as a checklist.
 
 ## Watch
 
-- [ ] Re-test Mesa **26.3.x** with `DROIDNUX_CHROME_MSRTSS=0`; its release notes list
-  `zink: emulated multisampled render to texture breaks the next draw`. Remove the Chrome override
-  only after the page stays clean without a pixel readback for several minutes. See
-  [Chrome](docs/hardware-acceleration/chrome.md#removing-the-override).
+- [x] Re-tested Mesa **26.3.1** with `DROIDNUX_CHROME_MSRTSS=0`; its release notes list
+  `zink: emulated multisampled render to texture breaks the next draw`. The page stayed clean
+  without a pixel readback for several minutes at 4× MSAA and 52–54 FPS, including two benchmark
+  windows, so the Chrome override and its test switch were removed. See
+  [Chrome](docs/hardware-acceleration/chrome.md).
 
 ## Component update flow
 
-- `Component.kt` metadata is compiled into the APK today. An APK built before the dn10 bump only
-  knows dn9, so its Components screen reinstalls dn9; install the rebuilt APK first.
+- `Component.kt` metadata is compiled into the APK today. An APK built before the 26.3.1 bump only
+  knows the older Mesa, so its Components screen reinstalls that one; install the rebuilt APK first.
 - Updating Mesa replaces `/opt/droidnux/mesa`; it does not update the Flatpak GL extension in a
   running session. `droidnux-flatpak-gl` installs that extension at the next session start, so
   restart the desktop.

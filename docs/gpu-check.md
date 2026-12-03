@@ -77,7 +77,7 @@ software. Burrow hides an unreadable `/sys/bus/pci/devices` behind an empty fold
 (`Burrow.kt`, `pciDevicesUnreadable`), so the GPU process can start. This was confirmed on the
 OnePlus (Adreno 840): before the bind, every GPU process exited with status 1 in about 50 ms and
 `chrome://gpu` was all software; afterwards it reports `ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840
-(MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.2.5)` with compositing, WebGL and WebGPU hardware accelerated.
+(MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.3.1)` with compositing, WebGL and WebGPU hardware accelerated.
 
 ## Limits
 

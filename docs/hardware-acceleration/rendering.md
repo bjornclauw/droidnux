@@ -60,11 +60,14 @@ These are not software fallbacks, but they matter when changing the path:
 
 - **Fake DRM.** `/dev/dri/renderD128` is a bind of `/dev/kgsl-3d0`; KGSL answers only
   `DRM_IOCTL_VERSION` (`burrow/src/trap.c:723-753`). Anything needing real DRM/KMS ioctls — real
-  DRI3 buffers, KMS planes — cannot work. Keep this in mind before promising a feature. **[code]**
+  DRI3 buffers, KMS planes — cannot work. Keep this in mind before promising a feature. Mesa 26.3
+  logs `zink: failed drmPrimeFDToHandle` when it tries to turn an exported dma-buf into a KMS
+  handle; the call returns false and the caller falls back. It is noisy, not a software fallback:
+  KWin, plasmashell and SolidCraft still load `libvulkan_freedreno.so`. **[code/device]**
 - **No fences from KGSL.** Turnip never attaches fences to dma-bufs; WSI waits explicitly
   (`guest/mesa/patches/0001`, `0007`).
-- **Zink poll.** The flush-thread poll blocked every KWin frame (~5 ms at 120 Hz); patch `0006`
-  reads a retired timestamp instead.
+- **Zink poll.** The flush-thread poll blocked every KWin frame (~5 ms at 120 Hz). Mesa 26.3.1
+  upstreamed the retired-timestamp poll (`kgsl_poll_timestamp`), so patch `0006` is dropped.
 - **Allocation cost.** KGSL allocation is ~0.35 ms/MiB; KWin resizes cost 25-40 ms. Patch `0008`
   keeps freed buffers in a 256 MiB cache.
 - **KGSL governor.** The nested desktop can sit at 74 instead of 107 fps while dragging; patch

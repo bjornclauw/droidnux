@@ -27,16 +27,16 @@ data class Component(
     companion object {
         private const val RELEASES = "https://github.com/RickyTr99/droidnux/releases/download"
 
-        /** Mesa is published on the fork until the dn10 build has an upstream release. */
+        /** Mesa is published on the fork until the 26.3.1 build has an upstream release. */
         private const val MESA_RELEASES = "https://github.com/bjornclauw/droidnux/releases/download"
 
         /** Turnip (Vulkan on Adreno through KGSL), Zink (OpenGL on Vulkan), GBM (KWin) and the VA-API driver: guest/mesa, guest/va. */
         val MESA = Component(
             id = "mesa",
-            version = "26.2.5-dn10",
-            url = "$MESA_RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-arm64.tar.xz",
-            sha256 = "fe53d7414d66afb8b251d1c6679f7767e067002b1434b510e71314b730912059",
-            sizeBytes = 5_227_572,
+            version = "26.3.1-dn1",
+            url = "$MESA_RELEASES/mesa-26.3.1-dn1/droidnux-mesa-26.3.1-dn1-arm64.tar.xz",
+            sha256 = "67965103247c9b8d793a6fb2a6dafd173fa974b638619125bdfa8fcbdbb264b3",
+            sizeBytes = 5_293_036,
             guestPath = DesktopEnvironment.MESA_PREFIX,
         )
 
@@ -55,12 +55,12 @@ data class Component(
         /** [MESA] as Flatpak's GL extension, one per Freedesktop runtime branch (guest/mesa/flatpak.sh): the session installs it. */
         val FLATPAK_GL = listOf(
             FlatpakExtension(
-                "25.08", "$MESA_RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-flatpak-25.08-arm64.flatpak",
-                "9aa56cc475b8b310e4392c051771798efce5a66b34c1cae9b0bfd2f6170cd8ed",
+                "25.08", "$MESA_RELEASES/mesa-26.3.1-dn1/droidnux-mesa-26.3.1-dn1-flatpak-25.08-arm64.flatpak",
+                "1e323bec756500cd88f4e21b70aaa75643001fe7ed8c4e48495fc530f6cf0db4",
             ),
             FlatpakExtension(
-                "26.08", "$MESA_RELEASES/mesa-26.2.5-dn10/droidnux-mesa-26.2.5-dn10-flatpak-26.08-arm64.flatpak",
-                "91b91e01aac56fbfd8d9abac0e18c6f021ebdebfaf75aaf8e9982d2931f8d60e",
+                "26.08", "$MESA_RELEASES/mesa-26.3.1-dn1/droidnux-mesa-26.3.1-dn1-flatpak-26.08-arm64.flatpak",
+                "6551025edc59930597b5cdd3d66c17e82b69a875f370886337eb711fdb8412a2",
             ),
         )
     }

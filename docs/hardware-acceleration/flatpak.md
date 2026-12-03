@@ -12,7 +12,7 @@ or **[inferred]**.
 - For Flatpak: `org.freedesktop.Platform.GL.droidnux`, a separate runtime extension built by
   `guest/mesa/flatpak.sh` and installed per runtime branch by
   `container/src/main/assets/desktop/droidnux-flatpak-gl`.
-- Branches currently listed in `Component.kt:52-62`: Freedesktop `25.08` and `26.08`.
+- Branches currently listed in `Component.kt`: Freedesktop `25.08` and `26.08`.
 
 `droidnux-bwrap` runs Flatpak's bubblewrap command. When the new root has a different `/usr`
 (a Flatpak runtime), it removes the session's GPU variables, then adds the extension variables
@@ -25,10 +25,10 @@ or **[inferred]**.
 Chrome Flatpak's renderer is hardware after the libpci fix; see [Chrome](chrome.md). This does
 not mean every runtime branch is covered or that video decode works. **[code]**
 
-`droidnux-bwrap` also hides `GL_EXT_multisampled_render_to_texture` from Chrome only
-(`FLATPAK_ID=com.google.Chrome`) when the DroidNux GL extension is present. This is the MSRTSS
-snow workaround described in [Chrome](chrome.md); other Flatpak apps and the software fallback
-are untouched.
+Mesa 26.3.1 fixed the Chrome MSRTSS snow at the source, so `droidnux-bwrap` no longer hides
+`GL_EXT_multisampled_render_to_texture` from Chrome. The extension and the desktop session use the
+same `mesa-26.3.1-dn1` base; see [Chrome](chrome.md). Other Flatpak apps and the software fallback
+are unchanged.
 
 ## Why video sockets are missing
 
