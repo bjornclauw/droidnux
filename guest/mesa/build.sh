@@ -63,33 +63,12 @@ for p in "$HERE"/patches/*.patch; do
 done
 
 # Mesa 26.3's Wayland WSI uses the color-management-v1 protocol, so it needs
-# wayland-protocols 1.49; its "frozen" attributes also need wayland-scanner
-# 1.25, while Debian trixie has 1.44/1.23 and the Freedesktop SDK 1.48/1.24.
-# Build private copies rather than require a newer distro or runtime.
+# wayland-protocols 1.49; Debian trixie has 1.44 and the Freedesktop SDK 1.48.
+# Two of its interfaces are marked frozen="true", which wayland-scanner before
+# 1.25 rejects, and Mesa needs a scanner matching the runtime's libwayland.
+# The attribute is protocol-maintainer metadata, not used in generated code:
+# strip it and keep the runtime's scanner.
 if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols; then
-    WL_SRC=$WORK/wayland-$WAYLAND_VERSION
-    WL_PREFIX=$WORK/wayland
-    WL_TARBALL=$WORK/wayland-$WAYLAND_VERSION.tar.xz
-    if [ ! -f "$WL_TARBALL" ]; then
-        curl -fL --retry 3 -o "$WL_TARBALL.part" \
-            "https://gitlab.freedesktop.org/wayland/wayland/-/releases/$WAYLAND_VERSION/downloads/wayland-$WAYLAND_VERSION.tar.xz"
-        mv "$WL_TARBALL.part" "$WL_TARBALL"
-    fi
-    echo "$WAYLAND_SHA256  $WL_TARBALL" | sha256sum -c -
-    rm -rf "$WL_SRC" "$WL_PREFIX"
-    tar -xJf "$WL_TARBALL" -C "$WORK"
-    # Only the scanner: Mesa links against the runtime's libwayland.
-    meson setup "$WL_SRC/build" "$WL_SRC" \
-        --prefix="$WL_PREFIX" --libdir=lib --buildtype=release \
-        -Dlibraries=false -Dscanner=true -Dtests=false \
-        -Ddocumentation=false -Ddtd_validation=false
-    ninja -C "$WL_SRC/build"
-    meson install -C "$WL_SRC/build" --no-rebuild --quiet
-    # wayland-protocols generates enum headers for every protocol when it can
-    # find a scanner, so both builds must use the new one.
-    PATH=$WL_PREFIX/bin:$PATH
-    PKG_CONFIG_PATH=$WL_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
-    export PATH PKG_CONFIG_PATH
     WP_SRC=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION
     WP_PREFIX=$WORK/wayland-protocols
     WP_TARBALL=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION.tar.xz
@@ -101,6 +80,7 @@ if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols
     echo "$WAYLAND_PROTOCOLS_SHA256  $WP_TARBALL" | sha256sum -c -
     rm -rf "$WP_SRC" "$WP_PREFIX"
     tar -xJf "$WP_TARBALL" -C "$WORK"
+    find "$WP_SRC" -name '*.xml' -exec sed -i 's/ frozen="true"//g' {} +
     meson setup "$WP_SRC/build" "$WP_SRC" \
         --prefix="$WP_PREFIX" --libdir=lib --buildtype=release -Dtests=false
     ninja -C "$WP_SRC/build"
