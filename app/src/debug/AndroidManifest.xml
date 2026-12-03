@@ -9,6 +9,19 @@
             android:name="app.droidnux.desktop.DesktopActivity"
             android:exported="true"
             tools:replace="android:exported" />
+
+        <!-- Debug builds only: a launcher entry for the first-run screens with a
+             simulated installation (nothing is downloaded or installed). -->
+        <activity
+            android:name="app.droidnux.InstallerPreviewActivity"
+            android:exported="true"
+            android:label="@string/preview_name"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

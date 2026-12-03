@@ -327,7 +327,7 @@ internal fun WallpaperBrowser(
                 if (onReset != null) {
                     TextButton(
                         onClick = ::reset,
-                        enabled = !busy,
+                        enabled = !busy && chosen.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
@@ -425,9 +425,10 @@ internal fun WallpaperBrowser(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
                         } else {
+                            val isApplied = selected == chosen && selected.isNotEmpty()
                             Icon(Icons.Selected, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(applyLabel), maxLines = 1)
+                            Text(stringResource(if (isApplied) R.string.wallpaper_applied else applyLabel), maxLines = 1)
                         }
                     }
                     FilledTonalButton(

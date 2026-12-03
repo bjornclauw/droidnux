@@ -121,7 +121,6 @@
     <string name="wallpaper_upload">Upload</string>
     <string name="wallpaper_remove">Remove image</string>
     <string name="wallpaper_use_default">Use default</string>
-    <string name="wallpaper_skip">Skip</string>
     <string name="wallpaper_default">DroidNux default</string>
     <string name="wallpaper_all">All</string>
     <string name="wallpaper_applied">Applied</string>
@@ -166,7 +165,7 @@
     <string name="distro_debian">Debian 13</string>
     <string name="desktop_name">KDE Plasma 6.3</string>
     <string name="wizard_checks_title">Android</string>
-    <string name="wizard_account_title">Account</string>
+    <string name="wizard_account_title">Linux Credentials</string>
     <string name="wizard_account_name">User name</string>
     <string name="wizard_account_name_hint">Lowercase letters, digits, - and _</string>
     <string name="wizard_account_name_bad">Not a valid name: lowercase letters, digits, - and _, starting with a letter</string>
@@ -488,7 +487,6 @@
     <string name="action_share">Share</string>
     <string name="wizard_start">Start</string>
     <string name="wizard_space_line">%1$s · %2$s free</string>
-    <string name="wizard_prefs_title">Preferences</string>
     <string name="wizard_apps_total">%1$d apps · %2$s</string>
     <string name="install_percent">%1$d%%</string>
     <string name="install_eta">%1$d%% · about %2$d min</string>

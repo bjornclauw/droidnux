@@ -1,6 +1,9 @@
 package app.droidnux.ui
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.StatFs
 import android.provider.Settings
 import android.text.format.Formatter
@@ -27,11 +30,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -67,6 +68,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +89,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -110,31 +113,69 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.droidnux.R
+import app.droidnux.color.DroidNuxPalette
 import app.droidnux.container.Component
 import app.droidnux.container.InstallProgress
 import app.droidnux.desktop.Account
 import app.droidnux.desktop.DesktopSettings
 import app.droidnux.desktop.SessionLog
+import app.droidnux.desktop.WallpaperTheme
+import app.droidnux.ui.theme.ThemeColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.ceil
 
-/** Pages after the welcome, one dot each: preferences, account, apps, wallpapers, Android, installation. */
-private const val DOTS = 6
+/** Pages after the welcome, one dot each: Linux credentials, wallpaper, apps, Android, installation. */
+private const val DOTS = 5
 private const val INSTALL = DOTS
 
-/** First run: a welcome, the app's preferences, the account, the apps, the wallpaper, the Android settings, then the installation. */
+/** The installation's step, for opening the wizard there directly (the installer preview). */
+const val WIZARD_INSTALL_STEP = INSTALL
+
+/**
+ * What the wizard does when it installs or leaves: [AppViewModel] in the app, a
+ * stand-in for the installer preview in debug builds.
+ */
+class WizardActions(
+    /** Installs the desktop with [apps], [wallpaper] and [light]. */
+    val install: (apps: List<String>, wallpaper: String?, light: Boolean) -> Unit,
+    /** Tries a failed installation again. */
+    val retry: () -> Unit,
+    /** Leaves the installation, opening the desktop after it when [open] is given. */
+    val leave: (open: (() -> Unit)?) -> Unit,
+)
+
+/** First run: a welcome, the Linux credentials, the wallpaper, the apps, the Android settings, then the installation. */
 @Composable
-fun WizardScreen(state: AppState, viewModel: AppViewModel) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
+fun WizardScreen(
+    state: AppState,
+    viewModel: AppViewModel,
+    startStep: Int = 0,
+    actions: WizardActions = WizardActions(
+        install = { apps, wallpaper, light -> viewModel.runSetup(apps, wallpaper = wallpaper, light = light) },
+        retry = { viewModel.runSetup() },
+        leave = { open ->
+            viewModel.finishSetup()
+            open?.invoke()
+        },
+    ),
+) {
+    var step by rememberSaveable { mutableIntStateOf(startStep) }
     var apps by rememberSaveable { mutableStateOf(StoreCatalog.WIZARD_DEFAULT) }
-    var wallpaper by rememberSaveable { mutableStateOf("") }
-    var wallpaperLight by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var wallpaper by rememberSaveable { mutableStateOf(DesktopSettings.load(context).wallpaper) }
+    var wallpaperLight by rememberSaveable { mutableStateOf(WallpaperTheme.isLight(context)) }
+    // The preferences step is skipped: during the install, use the default "From your wallpaper" colour.
+    val previousTheme = remember { ThemeColor.picked }
+    DisposableEffect(Unit) {
+        ThemeColor.picked = ThemeColor.DYNAMIC
+        onDispose { ThemeColor.picked = previousTheme }
+    }
     // An installation already under way (the activity was recreated) shows its progress.
     val current = if (state.setup != null) INSTALL else step
     // Free space, rechecked when the user comes back (from freeing some).
-    val context = LocalContext.current
     var free by remember { mutableLongStateOf(Long.MAX_VALUE) }
     LifecycleResumeEffect(Unit) {
         free = StatFs(context.filesDir.path).availableBytes
@@ -155,28 +196,28 @@ fun WizardScreen(state: AppState, viewModel: AppViewModel) {
             Box(pageModifier) {
                 when (page) {
                     0 -> WelcomePage(DESKTOP_BYTES - free) { step = 1 }
-                    1 -> PrefsPage(back = { step = 0 }) { step = 2 }
-                    2 -> AccountPage(back = { step = 1 }, dot = 1, pages = DOTS) { step = 3 }
-                    3 -> AppsPage(state, viewModel, apps, { apps = it }, back = { step = 2 }) { step = 4 }
-                    4 -> WallpapersPage(
+                    1 -> AccountPage(back = { step = 0 }, dot = 0, pages = DOTS) { step = 2 }
+                    2 -> WallpapersPage(
                         viewModel,
                         wallpaper,
                         wallpaperLight,
-                        back = { step = 3 },
+                        back = { step = 1 },
                         onLightChange = { wallpaperLight = it },
+                        onPicked = { wallpaper = it },
                         onRemoved = { key -> if (wallpaper == key) wallpaper = "" },
                     ) { chosen, chosenLight ->
                         wallpaper = chosen.orEmpty()
                         wallpaperLight = chosenLight
                         DesktopSettings.update(context) { it.copy(wallpaper = chosen.orEmpty()) }
-                        step = 5
+                        step = 3
                     }
-                    5 -> ChecksPage(
+                    3 -> AppsPage(state, viewModel, apps, { apps = it }, back = { step = 2 }) { step = 4 }
+                    4 -> ChecksPage(
                         state,
                         short = DESKTOP_BYTES + apps.mapNotNull(StoreCatalog::get).sumOf { it.sizeMb } * 1_000_000L - free,
-                        back = { step = 4 },
-                    ) { viewModel.runSetup(apps, wallpaper = wallpaper.ifEmpty { null }, light = wallpaperLight) }
-                    else -> InstallPage(state, viewModel)
+                        back = { step = 3 },
+                    ) { actions.install(apps, wallpaper.ifEmpty { null }, wallpaperLight) }
+                    else -> InstallPage(state, actions, wallpaper, wallpaperLight)
                 }
             }
         }
@@ -299,73 +340,8 @@ private fun Modifier.wallpaper() = drawBehind {
     glow(0xFF1E6E6A, 0.6f, 0.8f, 0.45f)
 }
 
-/** The app's settings worth choosing up front, as in Settings › App; the session menu's place shown on a small screen. */
-@Composable
-private fun PrefsPage(back: () -> Unit, onDone: () -> Unit) {
-    val context = LocalContext.current
-    var settings by remember { mutableStateOf(DesktopSettings.load(context)) }
-    val save: ((DesktopSettings) -> DesktopSettings) -> Unit = { change -> settings = DesktopSettings.update(context, change) }
-    var choosingLayout by remember { mutableStateOf(false) }
-    WizardPage(
-        title = stringResource(R.string.wizard_prefs_title),
-        dot = 0,
-        back = back,
-        actions = { NextButton(R.string.action_next, onClick = onDone) },
-    ) {
-        ThemeColorRow(settings, save)
-        PageSection(R.string.settings_session_menu)
-        val menuRows = @Composable {
-            SwitchRow(R.string.settings_menu_back, settings.menuBack) { on -> save { it.copy(menuBack = on) } }
-            SwitchRow(R.string.settings_menu_shortcut, settings.menuShortcut) { on -> save { it.copy(menuShortcut = on) } }
-            ChoiceRow(R.string.settings_menu_position, settings.menuBottom, R.string.settings_menu_top, R.string.settings_menu_bottom) { bottom ->
-                save { it.copy(menuBottom = bottom) }
-            }
-        }
-        if (isCompact()) {
-            menuRows()
-        } else {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { menuRows() }
-                MenuPreview(settings.menuBottom, Modifier.width(176.dp).fillMaxHeight())
-            }
-        }
-        PageSection(R.string.settings_keyboard)
-        ChoiceRow(R.string.settings_keyboard_kind, settings.androidKeyboard, R.string.settings_keyboard_full, R.string.settings_keyboard_android) { android ->
-            save { it.copy(androidKeyboard = android) }
-        }
-        InfoRow(
-            stringResource(R.string.settings_layout),
-            text = layoutName(settings.layout),
-            onClick = { choosingLayout = true },
-        )
-        PageSection(R.string.settings_startup)
-        SwitchRow(R.string.settings_open_at_start, settings.openAtStart) { on -> save { it.copy(openAtStart = on) } }
-    }
-    if (choosingLayout) {
-        LayoutDialog(settings.layout, onDismiss = { choosingLayout = false }) { layout ->
-            save { it.copy(layout = layout) }
-            choosingLayout = false
-        }
-    }
-}
-
-/** A small desktop with the session menu's handle at the top or at the [bottom]. */
-@Composable
-private fun MenuPreview(bottom: Boolean, modifier: Modifier) {
-    val bias by animateFloatAsState(if (bottom) 1f else -1f, spring(stiffness = 400f), label = "menu")
-    Box(modifier.clip(RowShape).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(6.dp)).wallpaper()) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.09f).background(Color(0xD914141A)))
-            Box(
-                Modifier.align(BiasAlignment(0f, bias)).padding(vertical = 2.dp).size(56.dp, 12.dp)
-                    .clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primary),
-            )
-        }
-    }
-}
-
 /**
- * The desktop's Linux account: a name and a password, saved
+ * The desktop's Linux credentials: a name and a password, saved
  * with [Account] before [onDone]. A wizard step with [back] and its [dot] of
  * [pages], or on its own (installed before accounts existed) without them.
  */
@@ -493,18 +469,17 @@ private fun WallpapersPage(
     light: Boolean,
     back: () -> Unit,
     onLightChange: (Boolean) -> Unit,
+    onPicked: (String) -> Unit,
     onRemoved: (String) -> Unit,
     onDone: (String?, Boolean) -> Unit,
 ) {
     WizardPage(
         title = stringResource(R.string.settings_wallpapers),
-        dot = 3,
+        dot = 1,
         back = back,
         fill = true,
         actions = {
-            TextButton(onClick = { onDone(null, light) }, modifier = Modifier.height(48.dp)) {
-                Text(stringResource(R.string.wallpaper_skip))
-            }
+            NextButton(R.string.action_next) { onDone(current, light) }
         },
     ) {
         WallpaperBrowser(
@@ -515,12 +490,12 @@ private fun WallpapersPage(
             onApply = { _, _ -> Result.success(Unit) },
             onApplied = { background, chosenLight ->
                 onLightChange(chosenLight)
-                onDone(background.key, chosenLight)
+                onPicked(background.key)
             },
             onReset = { Result.success(Unit) },
             onResetDone = { chosenLight ->
                 onLightChange(chosenLight)
-                onDone(null, chosenLight)
+                onPicked("")
             },
             onLightChange = { value ->
                 onLightChange(value)
@@ -579,7 +554,7 @@ private fun AppChoice(app: StoreApp, selected: Boolean, state: AppState, viewMod
 private fun ChecksPage(state: AppState, short: Long, back: () -> Unit, onInstall: () -> Unit) {
     WizardPage(
         title = stringResource(R.string.wizard_checks_title),
-        dot = 4,
+        dot = 3,
         back = back,
         actions = { NextButton(R.string.action_install, enabled = short <= 0, onClick = onInstall) },
     ) {
@@ -784,16 +759,15 @@ fun PasswordDialog(onDismiss: () -> Unit) {
  * into "Ready" and the buttons to leave come in; the desktop opens out of the small one.
  */
 @Composable
-private fun InstallPage(state: AppState, viewModel: AppViewModel) {
+private fun InstallPage(state: AppState, actions: WizardActions, wallpaper: String, light: Boolean) {
     val context = LocalContext.current
     val view = LocalView.current
     val compact = isCompact()
     val setup = state.setup
     val done = setup?.done == true
     var preview by remember { mutableStateOf<Rect?>(null) }
-    val openDesktop = {
-        viewModel.finishSetup()
-        openDesktop(context, view, preview)
+    val leaveForDesktop = {
+        actions.leave { openDesktop(context, view, preview) }
     }
     // The buttons to leave come in once the installation is over.
     val leaving = remember { MutableTransitionState(false) }.apply { targetState = done }
@@ -809,24 +783,24 @@ private fun InstallPage(state: AppState, viewModel: AppViewModel) {
             }
         },
         actions = {
-            if (setup?.error != null) NextButton(R.string.action_retry) { viewModel.runSetup() }
+            if (setup?.error != null) NextButton(R.string.action_retry) { actions.retry() }
             AnimatedVisibility(leaving, enter = fadeIn() + slideInVertically { it / 2 }) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!compact) TextButton(onClick = viewModel::finishSetup, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.action_home)) }
-                    NextButton(R.string.action_open_desktop, onClick = openDesktop)
+                    if (!compact) TextButton(onClick = { actions.leave(null) }, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.action_home)) }
+                    NextButton(R.string.action_open_desktop, onClick = leaveForDesktop)
                 }
             }
         },
     ) {
         val desktop = @Composable { modifier: Modifier ->
-            DesktopPreview(done, modifier.onGloballyPositioned { preview = it.boundsInRoot() })
+            DesktopPreview(done, wallpaper, light, modifier.onGloballyPositioned { preview = it.boundsInRoot() })
         }
         if (compact) {
             desktop(Modifier.fillMaxWidth().height(214.dp))
             Spacer(Modifier.height(4.dp))
             InstallSteps(state)
             AnimatedVisibility(leaving, Modifier.align(Alignment.CenterHorizontally), enter = fadeIn() + slideInVertically { it / 2 }) {
-                TextButton(onClick = viewModel::finishSetup) { Text(stringResource(R.string.action_home)) }
+                TextButton(onClick = { actions.leave(null) }) { Text(stringResource(R.string.action_home)) }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -850,18 +824,72 @@ private fun installProgressText(total: Float, running: Boolean): String {
     return if (minutes <= 1) stringResource(R.string.install_eta_soon, percent) else stringResource(R.string.install_eta, percent, minutes)
 }
 
+/** The chosen wallpaper, decoded for the preview, and the palette it generates in dark and light. */
+private class WallpaperPreview(
+    val image: Bitmap,
+    val dark: Map<String, Int>,
+    val light: Map<String, Int>,
+)
+
+@Composable
+private fun rememberWallpaperPreview(key: String): WallpaperPreview? {
+    val context = LocalContext.current
+    val preview by produceState<WallpaperPreview?>(null, key) {
+        value = withContext(Dispatchers.IO) { loadWallpaperPreview(context, key) }
+    }
+    return preview
+}
+
+private suspend fun loadWallpaperPreview(context: Context, key: String): WallpaperPreview? {
+    if (key.isEmpty()) return null
+    return runCatching {
+        val background = OmarchyCatalog.load(context).getOrThrow().firstOrNull { it.key == key } ?: return null
+        val file = OmarchyCatalog.image(context, background)
+        val bitmap = decodeWallpaper(file) ?: return null
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val palette = DroidNuxPalette.fromPixels(pixels, bitmap.width, bitmap.height)
+        WallpaperPreview(bitmap, palette.dark, palette.light)
+    }.getOrNull()
+}
+
+private fun decodeWallpaper(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) sample *= 2
+    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
 /** A desktop putting itself together in a loop (panel, wallpaper, icons, a window) while the real one installs; whole when [done]. */
 @Composable
-private fun DesktopPreview(done: Boolean, modifier: Modifier) {
+private fun DesktopPreview(done: Boolean, wallpaper: String, light: Boolean, modifier: Modifier) {
     val loop = rememberInfiniteTransition(label = "desktop")
     val time = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(12_000, easing = LinearEasing)), label = "time")
     // Read in the layers only: the loop redraws without recomposing.
     val t = { if (done) 0.9f else time.value }
     fun phase(from: Float, to: Float) = FastOutSlowInEasing.transform(((t() - from) / (to - from)).coerceIn(0f, 1f))
     fun shown() = 1f - phase(0.94f, 1f)
-    val accent = MaterialTheme.colorScheme.primary
-    Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF0B0B0E))) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = phase(0.36f, 0.46f) * shown() }.wallpaper())
+    val preview = rememberWallpaperPreview(wallpaper)
+    val roles = preview?.let { if (light) it.light else it.dark }
+    fun role(name: String, fallback: Color) = roles?.get(name)?.let { Color(it) } ?: fallback
+    val background = role("background", Color(if (light) 0xFFF5F5F8 else 0xFF0B0B0E))
+    val window = role("surfaceContainerHigh", Color(if (light) 0xFFFFFFFF else 0xFF232329))
+    val titlebar = role("surfaceContainerHighest", Color(if (light) 0xFFECECF1 else 0xFF2C2C34))
+    val panel = role("surfaceContainer", Color(if (light) 0xEBFFFFFF else 0xEB16161C)).copy(alpha = 0.94f)
+    val divider = role("outlineVariant", Color(if (light) 0xFFD3D3DA else 0xFF44444C))
+    val accent = role("primary", MaterialTheme.colorScheme.primary)
+    Box(modifier.clip(RoundedCornerShape(16.dp)).background(background)) {
+        if (preview != null) {
+            Image(
+                preview.image.asImageBitmap(),
+                null,
+                Modifier.fillMaxSize().graphicsLayer { alpha = phase(0.36f, 0.46f) * shown() },
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = phase(0.36f, 0.46f) * shown() }.wallpaper())
+        }
         Box(
             Modifier.align(Alignment.Center).fillMaxWidth(0.5f).fillMaxHeight(0.48f)
                 .graphicsLayer {
@@ -870,9 +898,9 @@ private fun DesktopPreview(done: Boolean, modifier: Modifier) {
                     scaleX = 0.9f + 0.1f * p
                     scaleY = scaleX
                 }
-                .clip(RoundedCornerShape(6.dp)).background(Color(0xFF232329)),
+                .clip(RoundedCornerShape(6.dp)).background(window),
         ) {
-            Box(Modifier.fillMaxWidth().fillMaxHeight(0.13f).background(Color(0xFF2C2C34)))
+            Box(Modifier.fillMaxWidth().fillMaxHeight(0.13f).background(titlebar))
         }
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.09f)
@@ -880,13 +908,13 @@ private fun DesktopPreview(done: Boolean, modifier: Modifier) {
                     translationY = size.height * (1f - phase(0.14f, 0.22f))
                     alpha = shown()
                 }
-                .background(Color(0xEB16161C)).padding(horizontal = 10.dp),
+                .background(panel).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val icon = Modifier.fillMaxHeight(0.65f).aspectRatio(1f)
             Box(icon.clip(RoundedCornerShape(20)).background(accent))
-            Box(Modifier.width(1.dp).fillMaxHeight(0.55f).background(Color(0xFF44444C)))
+            Box(Modifier.width(1.dp).fillMaxHeight(0.55f).background(divider))
             Box(icon.clip(RoundedCornerShape(20)).background(Color(0xFF3B7DD8)))
             // The apps arrive last, dropping into the panel one after the other.
             for ((index, color) in listOf(0xFF1E9E5A, 0xFF6E5A4A, 0xFF2F80D1).withIndex()) {

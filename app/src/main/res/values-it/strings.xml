@@ -143,7 +143,7 @@
     <string name="distro_debian">Debian 13</string>
     <string name="desktop_name">KDE Plasma 6.3</string>
     <string name="wizard_checks_title">Android</string>
-    <string name="wizard_account_title">Account</string>
+    <string name="wizard_account_title">Credenziali Linux</string>
     <string name="wizard_account_name">Nome utente</string>
     <string name="wizard_account_name_hint">Lettere minuscole, cifre, - e _</string>
     <string name="wizard_account_name_bad">Nome non valido: lettere minuscole, cifre, - e _, e deve iniziare con una lettera</string>
@@ -461,7 +461,6 @@
     <string name="action_share">Condividi</string>
     <string name="wizard_start">Inizia</string>
     <string name="wizard_space_line">%1$s · %2$s liberi</string>
-    <string name="wizard_prefs_title">Preferenze</string>
     <string name="wizard_apps_total">%1$d app · %2$s</string>
     <string name="install_percent">%1$d%%</string>
     <string name="install_eta">%1$d%% · circa %2$d min</string>
