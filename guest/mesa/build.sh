@@ -62,6 +62,29 @@ for p in "$HERE"/patches/*.patch; do
     patch -d "$SRC" -p1 --no-backup-if-mismatch < "$p"
 done
 
+# Mesa 26.3's Wayland WSI uses the color-management-v1 protocol, so it needs
+# wayland-protocols 1.49; Debian trixie has 1.44 and the Freedesktop SDK 1.48.
+# Build a private copy rather than require a newer distro or runtime.
+if ! pkg-config --atleast-version="$WAYLAND_PROTOCOLS_VERSION" wayland-protocols; then
+    WP_SRC=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION
+    WP_PREFIX=$WORK/wayland-protocols
+    WP_TARBALL=$WORK/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION.tar.xz
+    if [ ! -f "$WP_TARBALL" ]; then
+        curl -fL --retry 3 -o "$WP_TARBALL.part" \
+            "https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/$WAYLAND_PROTOCOLS_VERSION/downloads/wayland-protocols-$WAYLAND_PROTOCOLS_VERSION.tar.xz"
+        mv "$WP_TARBALL.part" "$WP_TARBALL"
+    fi
+    echo "$WAYLAND_PROTOCOLS_SHA256  $WP_TARBALL" | sha256sum -c -
+    rm -rf "$WP_SRC" "$WP_PREFIX"
+    tar -xJf "$WP_TARBALL" -C "$WORK"
+    meson setup "$WP_SRC/build" "$WP_SRC" \
+        --prefix="$WP_PREFIX" --libdir=lib --buildtype=release -Dtests=false
+    ninja -C "$WP_SRC/build"
+    meson install -C "$WP_SRC/build" --no-rebuild --quiet
+    PKG_CONFIG_PATH=$WP_PREFIX/lib/pkgconfig:$WP_PREFIX/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+    export PKG_CONFIG_PATH
+fi
+
 # Turnip also gets the msm (DRM) backend: a KGSL-only build drops libdrm, and
 # with it the WSI's DRM image path that X11 presentation through DRI3 needs
 # (Turnip still picks KGSL at run time, as there is no /dev/dri).
