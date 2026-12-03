@@ -1,0 +1,363 @@
+#!/usr/bin/python3
+# Written by DroidNux: does an installed app render on the GPU?
+#
+# Run it in the desktop's Konsole:
+#   droidnux-gpu-check                 the desktop's renderer, and the apps using the GPU now
+#   droidnux-gpu-check firefox         one app, by process name, command or PID
+#
+# A browser has the last word about its own compositing and WebGL:
+# chrome://gpu in Chromium, about:support in Firefox. This reports what the
+# process actually loaded: Mesa's Turnip Vulkan driver (Zink sends every
+# OpenGL app through it), the render node, the VA-API decode driver.
+import ctypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+MESA = "@MESA_PREFIX@"
+# sudo keeps the invoking user's processes, which are the desktop's apps.
+_sudo_uid = os.environ.get("SUDO_UID", "")
+UID = int(_sudo_uid) if os.getuid() == 0 and _sudo_uid.isdigit() else os.getuid()
+RENDER_NODE = re.compile(r"/dev/(?:dri/renderD\d+|kgsl-3d0)")
+HARDWARE = "libvulkan_freedreno.so"
+SOFTWARE = ("libvk_swiftshader", "libvulkan_lvp", "swiftshader", "llvmpipe", "softpipe", "swrast")
+SOFTWARE_ENV = {"llvmpipe", "softpipe", "swrast"}
+# Launchers carry the app's name on their command line without rendering it.
+WRAPPERS = {"sh", "bash", "dash", "env", "perl", "bwrap", "libburrow.so"}
+BROWSERS = {
+    "firefox": "about:support → Graphics: Compositing should be WebRender, not WebRender (Software).",
+    "chromium": "chrome://gpu: Compositing and WebGL should say Hardware accelerated, GL_RENDERER zink.",
+    "chrome": "chrome://gpu: Compositing and WebGL should say Hardware accelerated, GL_RENDERER zink.",
+    "brave": "chrome://gpu: Compositing and WebGL should say Hardware accelerated, GL_RENDERER zink.",
+    "vivaldi": "chrome://gpu: Compositing and WebGL should say Hardware accelerated, GL_RENDERER zink.",
+    "edge": "chrome://gpu: Compositing and WebGL should say Hardware accelerated, GL_RENDERER zink.",
+    "opera": "chrome://gpu: Compositing and WebGL should say Hardware accelerated, GL_RENDERER zink.",
+}
+
+
+# -- EGL ---------------------------------------------------------------------
+
+def egl_renderer():
+    """The GL renderer from an offscreen EGL device context, or an error string.
+
+    Mesa's surfaceless/device platform needs no compositor, so this works in
+    the desktop and in a plain shell with the session's environment.
+    """
+    try:
+        egl = ctypes.CDLL("libEGL.so.1")
+        gles = ctypes.CDLL("libGLESv2.so.2")
+    except OSError as e:
+        return f"cannot load EGL: {e}"
+    egl.eglGetProcAddress.restype = ctypes.c_void_p
+    egl.eglGetProcAddress.argtypes = [ctypes.c_char_p]
+
+    def proc(name):
+        address = egl.eglGetProcAddress(name.encode())
+        return address if address else None
+
+    raw_devices = proc("eglQueryDevicesEXT")
+    raw_display = proc("eglGetPlatformDisplayEXT")
+    raw_string = proc("eglQueryString")
+    if not raw_devices or not raw_display or not raw_string:
+        return "EGL has no device platform (not Mesa?)"
+    query_devices = ctypes.CFUNCTYPE(
+        ctypes.c_uint, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_int)
+    )(raw_devices)
+    get_display = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p)(raw_display)
+    query_string = ctypes.CFUNCTYPE(ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int)(raw_string)
+    egl.eglInitialize.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+    egl.eglChooseConfig.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_int, ctypes.POINTER(ctypes.c_int)
+    ]
+    egl.eglCreateContext.restype = ctypes.c_void_p
+    egl.eglCreateContext.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    egl.eglMakeCurrent.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    egl.eglTerminate.argtypes = [ctypes.c_void_p]
+    egl.eglGetError.restype = ctypes.c_int
+    gles.glGetString.restype = ctypes.c_char_p
+
+    count = ctypes.c_int()
+    if not query_devices(0, None, ctypes.byref(count)) or count.value == 0:
+        return "no EGL device found"
+    devices = (ctypes.c_void_p * count.value)()
+    if not query_devices(count.value, devices, ctypes.byref(count)):
+        return "cannot list EGL devices"
+    for i in range(count.value):
+        display = ctypes.c_void_p(get_display(0x313F, devices[i], None))  # EGL_PLATFORM_DEVICE_EXT
+        major, minor = ctypes.c_int(), ctypes.c_int()
+        if display.value and egl.eglInitialize(display, ctypes.byref(major), ctypes.byref(minor)):
+            vendor = query_string(display, 0x3053)  # EGL_VENDOR
+            version = query_string(display, 0x3054)  # EGL_VERSION
+            egl.eglBindAPI(0x30A0)  # EGL_OPENGL_ES_API
+            attribs = (ctypes.c_int * 9)(0x3040, 0x0004, 0x3033, 0x0001, 0x3038)  # ES2, PBUFFER, NONE
+            config, configs = ctypes.c_void_p(), ctypes.c_int()
+            context = ctypes.c_void_p()
+            if egl.eglChooseConfig(display, attribs, ctypes.byref(config), 1, ctypes.byref(configs)) and configs.value:
+                context = ctypes.c_void_p(
+                    egl.eglCreateContext(display, config, ctypes.c_void_p(0), (ctypes.c_int * 3)(0x3098, 2, 0x3038))
+                )
+            if context.value and egl.eglMakeCurrent(display, ctypes.c_void_p(0), ctypes.c_void_p(0), context):
+                renderer = gles.glGetString(0x1F01) or b""
+                gl_vendor = gles.glGetString(0x1F00) or b""
+                gl_version = gles.glGetString(0x1F02) or b""
+                egl.eglMakeCurrent(display, ctypes.c_void_p(0), ctypes.c_void_p(0), ctypes.c_void_p(0))
+                egl.eglTerminate(display)
+                return "{} ({}, {}, EGL {} {}.{})".format(
+                    renderer.decode(errors="replace"), gl_vendor.decode(errors="replace"),
+                    gl_version.decode(errors="replace"), (vendor or b"?").decode(errors="replace"),
+                    major.value, minor.value,
+                )
+            error = egl.eglGetError()
+            egl.eglTerminate(display)
+            return f"EGL device {i} did not initialize (0x{error:04x})"
+    return "no usable EGL device"
+
+
+# -- processes ---------------------------------------------------------------
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def process(pid):
+    """What the process loaded and opened, from /proc; None when it is gone."""
+    maps = read(f"/proc/{pid}/maps")
+    if not maps:
+        return None
+    cmdline = read(f"/proc/{pid}/cmdline").replace("\0", " ").strip()
+    exe = ""
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        pass
+    fds = []
+    try:
+        names = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        names = []
+    for name in names:
+        try:
+            fds.append(os.readlink(f"/proc/{pid}/fd/{name}"))
+        except OSError:
+            pass
+    env = dict(item.split("=", 1) for item in read(f"/proc/{pid}/environ").split("\0") if "=" in item)
+    software = [lib for lib in SOFTWARE if lib in maps]
+    # Mesa's DRI drivers are all symlinks to libdril_dri.so, so llvmpipe is
+    # visible through its LLVM dependency and the environment rather than its name.
+    if "libLLVM" in maps and ("dri/libdril" in maps or "libgallium" in maps):
+        software.append("llvmpipe (LLVM)")
+    if env.get("LIBGL_ALWAYS_SOFTWARE") == "1" or env.get("GALLIUM_DRIVER") in SOFTWARE_ENV or \
+            env.get("MESA_LOADER_DRIVER_OVERRIDE") in SOFTWARE_ENV:
+        software.append("forced software")
+    software = list(dict.fromkeys(software))
+    return {
+        "pid": int(pid),
+        "comm": read(f"/proc/{pid}/comm").strip() or os.path.basename(exe) or str(pid),
+        "cmdline": cmdline,
+        "exe": exe,
+        "maps": maps,
+        "gpu_process": "gpu-process" in cmdline,
+        "gpu_disabled": "--use-gl=disabled" in cmdline,
+        "turnip": HARDWARE in maps,
+        "render_node": any(RENDER_NODE.search(fd) for fd in fds),
+        "software": software,
+        "vaapi": "droidnux_drv_video.so" in maps,
+    }
+
+
+def same_user(pid):
+    try:
+        return os.stat(f"/proc/{pid}").st_uid == UID
+    except OSError:
+        return False
+
+
+def android(info):
+    """Android's own processes (the app's display server, other apps) are not guest apps."""
+    return info["exe"].startswith(("/system/", "/vendor/", "/apex/", "/data/app/")) or "/system/lib64/" in info["maps"]
+
+
+def matches(info, pattern):
+    pattern = pattern.lower()
+    if pattern in info["comm"].lower() or pattern in info["exe"].lower():
+        return True
+    # "sh -c firefox": the launcher carries the name but renders nothing.
+    return info["comm"] not in WRAPPERS and pattern in info["cmdline"].lower()
+
+
+def all_processes():
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit() or int(name) == os.getpid() or not same_user(name):
+            continue
+        info = process(name)
+        if info and not android(info):
+            found.append(info)
+    return found
+
+
+def details(info):
+    parts = []
+    if info["turnip"] or info["render_node"]:
+        parts.append("Turnip/Zink" if info["turnip"] else "GPU render node")
+    if info["software"]:
+        parts.append("software: " + ", ".join(info["software"]))
+    if info["vaapi"]:
+        parts.append("VA-API driver")
+    if info["gpu_disabled"]:
+        parts.append("GPU disabled (software fallback)")
+    if not parts:
+        parts.append("no GPU driver")
+    if info["gpu_process"]:
+        parts.append("GPU process")
+    return ", ".join(parts)
+
+
+def uses_gpu(info):
+    return bool(info["turnip"] or info["render_node"])
+
+
+def browser_hint(names):
+    names = [name.lower() for name in names]
+    hints = []
+    for browser, hint in BROWSERS.items():
+        if any(browser in name for name in names) and hint not in hints:
+            hints.append(hint)
+    for hint in hints:
+        print(f"  {hint}")
+
+
+# -- session -----------------------------------------------------------------
+
+def kwin_info():
+    """KWin's compositing backend and renderer, when the session's D-Bus is reachable."""
+    if not shutil.which("qdbus6"):
+        return None
+    try:
+        out = subprocess.run(
+            ["qdbus6", "org.kde.KWin", "/KWin", "supportInformation"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not out.strip():
+        return None
+    text = out.replace("\\n", "\n")
+    fields = {}
+    for line in text.splitlines():
+        match = re.match(r"(Compositing Type|OpenGL vendor string|OpenGL renderer string):\s*(.*)", line)
+        if match:
+            fields[match.group(1)] = match.group(2).strip()
+    if not fields:
+        return None
+    kind = fields.get("Compositing Type", "?")
+    renderer = fields.get("OpenGL renderer string", fields.get("OpenGL vendor string", "?"))
+    return f"{kind}, {renderer}"
+
+
+def vaapi_info():
+    driver = f"{MESA}/lib/aarch64-linux-gnu/dri/droidnux_drv_video.so"
+    if not os.path.exists(driver):
+        return "DroidNux VA-API driver not installed (software video decode)"
+    vainfo = shutil.which("vainfo")
+    if not vainfo:
+        return "DroidNux driver (install libva-utils for its profiles)"
+    try:
+        out = subprocess.run([vainfo], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"DroidNux driver (vainfo failed: {e})"
+    profiles = []
+    for profile in re.findall(r"(VAProfile[A-Za-z0-9]+)", out):
+        if profile not in profiles:
+            profiles.append(profile)
+    return "DroidNux driver" + (", " + ", ".join(profiles) if profiles else " (vainfo found no profiles)")
+
+
+def session():
+    print("Session")
+    version = read(f"{MESA}/droidnux-mesa.version").splitlines()
+    installed = bool(version) and os.path.exists("/dev/kgsl-3d0")
+    if installed:
+        print(f"  Mesa:       {version[0]} (installed)")
+        print("  Device:     /dev/kgsl-3d0")
+    else:
+        print("  Mesa:       not active (software rendering: no DroidNux Mesa or no KGSL)")
+    # The session exports these; sudo and a plain guest shell do not.
+    in_session = os.environ.get("MESA_LOADER_DRIVER_OVERRIDE") == "zink" or MESA in os.environ.get("LD_LIBRARY_PATH", "")
+    if in_session:
+        print(f"  EGL:        {egl_renderer()}")
+    else:
+        print("  EGL:        skipped (run this in a Konsole inside the desktop, not with sudo)")
+    kwin = kwin_info() if os.environ.get("DBUS_SESSION_BUS_ADDRESS") else None
+    print(f"  KWin:       {kwin or 'not reachable (is the desktop running?)'}")
+    print(f"  VA-API:     {vaapi_info()}")
+    print()
+
+
+def main():
+    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+        print("Usage: droidnux-gpu-check [name|command|PID]")
+        print("  no argument   the desktop's renderer and the processes using the GPU now")
+        print("  name          one app; start it first (firefox-esr, chromium, telegram-desktop)")
+        return
+    pattern = sys.argv[1] if len(sys.argv) > 1 else None
+    print("DroidNux GPU check\n")
+    session()
+    if pattern is None:
+        print("Processes using the GPU now")
+        rows = [info for info in all_processes() if uses_gpu(info) or info["vaapi"] or info["gpu_disabled"]]
+        if not rows:
+            print("  none (has an app started drawing?)")
+        for info in sorted(rows, key=lambda i: (i["comm"], i["pid"])):
+            print(f"  {info['comm']:<20} pid {info['pid']:<7} {details(info)}")
+        print()
+        print("A browser's own page is definitive: chrome://gpu or about:support.")
+        print("Other apps: droidnux-gpu-check <name>, after starting them.")
+        print("Simple 2D apps may use no GL/Vulkan API; KWin still composites them on the GPU.")
+        return
+
+    infos = all_processes()
+    if pattern.isdigit() and any(i["pid"] == int(pattern) for i in infos):
+        infos = [i for i in infos if i["pid"] == int(pattern)]
+    else:
+        infos = [i for i in infos if matches(i, pattern)]
+    if not infos:
+        print(f'No running process matches "{pattern}".')
+        print("Start the app, give it a few seconds, then run this again.")
+        return
+    infos.sort(key=lambda i: (i["comm"], i["pid"]))
+    notable = [i for i in infos if uses_gpu(i) or i["software"] or i["vaapi"] or i["gpu_disabled"]]
+    gpu = sum(1 for i in infos if uses_gpu(i))
+    software = sum(1 for i in infos if i["software"])
+    if notable:
+        for info in notable:
+            print(f"{info['comm']} (pid {info['pid']})")
+            print(f"  {details(info)}")
+        if len(infos) > len(notable):
+            print(f"  {len(infos) - len(notable)} other matching process(es) loaded no GPU driver.")
+    elif len(infos) <= 3:
+        for info in infos:
+            print(f"{info['comm']} (pid {info['pid']})")
+            print(f"  {details(info)}")
+    else:
+        names = sorted({info["comm"] for info in infos})
+        print(f"{len(infos)} matching processes, none with a GPU driver: {', '.join(names[:6])}"
+              + (", …" if len(names) > 6 else ""))
+    print()
+    if gpu:
+        print(f"Verdict: hardware acceleration in use ({gpu} of {len(infos)} matching process(es)).")
+    elif software:
+        print("Verdict: software rendering; hardware acceleration is off.")
+    else:
+        print("Verdict: no GPU driver loaded; the app renders on the CPU (or uses no GL/Vulkan).")
+    browser_hint([i["comm"] for i in infos])
+
+
+if __name__ == "__main__":
+    main()

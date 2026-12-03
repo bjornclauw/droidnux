@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import android.system.ErrnoException
 import android.system.Os
+import android.system.OsConstants
 import java.io.File
 
 /** Where the device's shared storage appears in the guest. */
@@ -24,6 +25,8 @@ class Burrow(context: Context) {
     private val binary = File(context.applicationInfo.nativeLibraryDir, "libburrow.so")
     private val gpuNodeDir = File(context.filesDir, "gpu-node")
     private val statsFile = File(context.filesDir, "burrow-stats")
+    /** An empty folder to hide Android's unreadable /sys/bus/pci/devices (see [pciDevicesUnreadable]). */
+    private val emptyPciDir = File(context.filesDir, "empty-pci")
 
     /** Where the guest's DNS queries go (the app's proxy); 0 while it is not running. */
     val dnsPort: Int get() = DnsProxy.port
@@ -61,6 +64,13 @@ class Burrow(context: Context) {
                 add("-b"); add("$MEDIA_RW:$GUEST_USB_DRIVES")
             }
             addAll(gpuNodeBinds())
+            // Android denies the app /sys/bus/pci/devices. Chromium's GPU process loads libpci, which exits
+            // the process when that directory is unreadable, so Chromium gives up on the GPU after a few
+            // retries. Hide it behind an empty folder, as DroidDeck does for the same Chromium stack.
+            if (pciDevicesUnreadable()) {
+                emptyPciDir.mkdirs()
+                add("-b"); add("${emptyPciDir.absolutePath}:/sys/bus/pci/devices")
+            }
             add("-w"); add(workDir)
             add("--")
             add("/usr/bin/env"); add("-i")
@@ -70,6 +80,24 @@ class Burrow(context: Context) {
             if (!GuestSystem.hasZone(rootfs, zone)) add("TZ=$zone")
             addAll(command)
         }
+
+    /**
+     * True when Android shows /sys/bus/pci/devices but the app cannot list it, or a device's vendor file
+     * is unreadable. libpci aborts the process on either, and Chromium loads libpci in its GPU process.
+     */
+    private fun pciDevicesUnreadable(): Boolean {
+        val dir = File("/sys/bus/pci/devices")
+        val devices = dir.listFiles()
+        if (devices == null) {
+            return try {
+                Os.stat(dir.path)
+                true
+            } catch (e: ErrnoException) {
+                e.errno == OsConstants.EACCES
+            }
+        }
+        return devices.any { !File(it, "vendor").canRead() }
+    }
 
     /**
      * Shows the KGSL device to the guest as the DRM render node

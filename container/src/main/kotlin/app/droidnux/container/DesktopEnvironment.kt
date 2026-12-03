@@ -16,6 +16,7 @@ object DesktopEnvironment {
 
     private const val SESSION_SCRIPT = "/usr/local/bin/droidnux-session"
     private const val APPS_SCRIPT = "/usr/local/bin/droidnux-apps"
+    private const val GPU_CHECK_SCRIPT = "/usr/local/bin/droidnux-gpu-check"
 
     /** PNG icons of the desktop's apps, kept by [APPS_SCRIPT] for Android. */
     private const val ICON_CACHE = "/var/cache/droidnux/icons"
@@ -565,6 +566,7 @@ object DesktopEnvironment {
     internal val FILES = listOf(
         "droidnux-session" to SESSION_SCRIPT,
         "droidnux-apps" to APPS_SCRIPT,
+        "droidnux-gpu-check" to GPU_CHECK_SCRIPT,
         "pipewire.conf" to PIPEWIRE_CONF,
         "pipewire-client.conf" to PIPEWIRE_CLIENT_CONF,
         "wireplumber.conf" to WIREPLUMBER_CONF,

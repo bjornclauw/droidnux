@@ -20,7 +20,8 @@ video decoding. Made for tablets first, then phones, with touch, keyboard and tr
   Flatpak apps from Flathub, and ArtCraft and SolidCraft from their GitHub releases. Sources and update paths are
   documented in [Store sources](docs/store-sources.md). Linux apps can also go on Android's launcher.
 - **GPU:** Vulkan (Turnip) and OpenGL (Zink) on Adreno, presented without copies at up to 120 fps. Firefox uses
-  WebRender on the GPU; mpv and ffmpeg decode video in hardware (VA-API on MediaCodec). Flatpak apps get the GPU too.
+  WebRender on the GPU, Chrome and Chromium through ANGLE; mpv and ffmpeg decode video in hardware (VA-API on
+  MediaCodec). Flatpak apps get the GPU too.
 - **Quick menu** (Back or Ctrl+Alt+Space): keyboard, trackpad, screenshot, statistics, brightness, volume, display,
   CPU, memory and battery, Home, pause and end.
 - **Input:** touch, mouse, trackpad with pointer capture, physical keyboard with system keys, and a full PC keyboard
@@ -73,6 +74,10 @@ cd droidnux
 ```
 
 The APK is in `app/build/outputs/apk/debug/`. Only `arm64-v8a` is supported.
+
+To check whether a newly installed app renders on the GPU, run `droidnux-gpu-check <app>` in the
+desktop's Konsole. For a browser, use `chrome://gpu` or `about:support`. See
+[GPU check](docs/gpu-check.md).
 
 ## Credits
 
