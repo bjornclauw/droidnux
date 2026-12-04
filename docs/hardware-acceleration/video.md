@@ -94,6 +94,25 @@ Measure before changing the default:
    while the test profile is open hits Firefox's profile lock; close it first. If it loses, leave
    the default off; the overlay is disposable.
 
+### Measurement result (2026-12-04)
+
+The test overlay works: the RDD log shows `VA-API frame` at ~0.37 ms average decode (1093 frames).
+YouTube VP9 at **1440p60** and **720p60** dropped ~24% in both cases (2682/11038 and 158/639), i.e.
+~45 fps presented regardless of resolution. The **normal Firefox profile** (software video decode)
+at 1440p also dropped ~24%, so the drop is not caused by VA-API.
+
+`DMABUF_SURFACE_EXPORT` is statically blocklisted for all Mesa in Firefox ESR 153.8;
+`widget.dmabuf-export.force-enabled` is Nightly-only, so there is no pref override.
+`HW_DECODED_VIDEO_ZERO_COPY` is available, but the export leg is blocked, so Firefox falls back to
+an extra composite/copy.
+
+The session Mesa was rolled back to `26.2.5-dn10` for an A/B; KWin and Firefox loaded
+`libgallium-26.2.5.so`, but the ~24% drop remained. Moving the mouse (GPU boost) did not change it,
+and the phone was not thermally throttled. The current suspect is DroidNux's external-display frame
+pacing: the latch-paced presenter, `PRESENT_LEAD_NS`, `arm_frame_timer(pending ? 3 : 1)`, and the
+KWin pacing shim. VA-API/decode is not the cause. The test is paused; the external-monitor branch
+continues.
+
 ### AV1 scope (not implemented)
 
 YouTube's high-resolution default is often AV1. The driver and app currently have no AV1 path:

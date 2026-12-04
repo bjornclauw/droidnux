@@ -36,8 +36,16 @@ keep this page short enough to use as a checklist.
   The fix is on `origin/feature/gpu-acceleration` (`26918e5`).
 - Firefox ESR renders on the GPU (WebRender/Zink) but decodes video on the CPU by default. A
   test-only `droidnux-firefox-vaapi` profile enables VP9 VA-API; AV1 is scoped in
-  [Video](docs/hardware-acceleration/video.md). No PR and no upstream push; the Mesa work is on
-  `origin/feature/gpu-acceleration`, the Firefox test on `feature/firefox-vaapi`.
+  [Video](docs/hardware-acceleration/video.md). Measurements: VA-API decodes at ~0.37 ms/frame,
+  but YouTube dropped ~24% at both 720p60 and 1440p60 (~45 fps), and the normal software profile
+  dropped the same at 1440p. `DMABUF_SURFACE_EXPORT` is statically blocked for Mesa in ESR; rolling
+  the session Mesa back to 26.2.5-dn10 did not change the drop. Suspect the external-display
+  presenter/KWin pacing, not VA-API. The test is paused. No PR and no upstream push; the Mesa work
+  is on `origin/feature/gpu-acceleration`, the Firefox test on `feature/firefox-vaapi`.
+- Device state after the A/B: session Mesa is rolled back to `26.2.5-dn10` (`/opt/droidnux/mesa`;
+  26.3.1 kept at `/opt/droidnux/.mesa-2631`), while the Flatpak GL extension stays `26.3.1`.
+  `Component.kt` still points at `26.3.1-dn1`; do not tap the GPU update until the rollback is
+  reverted.
 
 ## Todo
 
@@ -51,13 +59,17 @@ keep this page short enough to use as a checklist.
    - [x] Publish the `mesa-26.3.1-dn1` release on `bjornclauw/droidnux`; `Component.kt` uses it
      for Mesa only. The app APK must contain the new component metadata (it is hardcoded today), so
      updating an old APK's component list still shows the older Mesa; install the rebuilt APK first.
-2. [ ] **Firefox VA-API VP9 / AV1** — test overlay first, then decide the default.
+2. [ ] **Firefox VA-API VP9 / AV1** — paused after measurement.
    - [x] Add the `droidnux-firefox-vaapi` test profile: separate profile, VA-API VP9 prefs on,
      AV1 off, `MOZ_LOG=FFmpegVideo:5`. The normal Firefox profile stays software.
-   - [ ] Measure `vainfo` + `mpv --hwdec=vaapi` + a VP9 YouTube clip; compare CPU and dropped
-     frames against software. Only then enable it for the default profile.
+   - [x] Measured: VA-API decodes at ~0.37 ms/frame, but YouTube dropped ~24% at both 720p60 and
+     1440p60 (~45 fps), and the normal software profile dropped the same at 1440p.
+     `DMABUF_SURFACE_EXPORT` is statically blocked for Mesa in ESR; rolling the session Mesa back
+     to 26.2.5-dn10 did not change it. Not a decode/VA-API problem.
+   - [ ] Find and fix the external-display presenter/KWin 45 fps pacing (the normal software
+     profile has it too). See [Video](docs/hardware-acceleration/video.md).
    - [ ] Scope AV1 (new protocol/profile/bitstream path) in [Video](docs/hardware-acceleration/video.md);
-     start it only after VP9 proves the dma-buf import is a win.
+     start it only after the present path is fixed.
 3. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
    [Debug overlay](docs/hardware-acceleration/debug-overlay.md).
    - [ ] Add the guest status endpoint: a KWin script plus `droidnux-statusd` writes
