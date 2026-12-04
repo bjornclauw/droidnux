@@ -559,6 +559,10 @@ object DesktopEnvironment {
     /** Default prefs of Debian's Firefox ESR (browser/defaults/preferences, next to Debian's own). */
     private const val FIREFOX_PREFS_PATH = "/usr/lib/firefox-esr/browser/defaults/preferences/droidnux.js"
 
+    /** Test-only Firefox profile with VA-API VP9 enabled; the normal profile stays software. */
+    private const val FIREFOX_VAAPI_SCRIPT = "$GUEST_LIB_DIR/droidnux-firefox-vaapi"
+    private const val FIREFOX_VAAPI_DESKTOP = "/usr/local/share/applications/droidnux-firefox-vaapi.desktop"
+
     /**
      * The files of assets/desktop and where [prepare] writes them, with [render]'s
      * placeholders replaced; executable when they start with "#!".
@@ -609,6 +613,9 @@ object DesktopEnvironment {
         // VA-API decoding through the app costs Firefox more CPU than software (it
         // reimports every frame), so it stays off there (PLAN.md, phase 2).
         "firefox-prefs.js" to FIREFOX_PREFS_PATH,
+        // A separate profile for measuring VP9 VA-API without changing the default.
+        "droidnux-firefox-vaapi" to FIREFOX_VAAPI_SCRIPT,
+        "droidnux-firefox-vaapi.desktop" to FIREFOX_VAAPI_DESKTOP,
         // Chromium's sandbox needs user namespaces or its set-user-ID helper, neither of which
         // Android allows (Electron apps: ELECTRON_DISABLE_SANDBOX in the session).
         "chromium-flags" to CHROMIUM_FLAGS_PATH,

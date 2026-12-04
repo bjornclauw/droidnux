@@ -34,7 +34,10 @@ keep this page short enough to use as a checklist.
   Freedesktop SDKs are older. The Chrome-only MSRTSS override was removed after the 26.3.1 test.
   `Component.kt` points Mesa at the fork release `mesa-26.3.1-dn1`; Plasma still uses upstream.
   The fix is on `origin/feature/gpu-acceleration` (`26918e5`).
-- No PR and no upstream push. Changes are local and on `origin/feature/gpu-acceleration` only.
+- Firefox ESR renders on the GPU (WebRender/Zink) but decodes video on the CPU by default. A
+  test-only `droidnux-firefox-vaapi` profile enables VP9 VA-API; AV1 is scoped in
+  [Video](docs/hardware-acceleration/video.md). No PR and no upstream push; the Mesa work is on
+  `origin/feature/gpu-acceleration`, the Firefox test on `feature/firefox-vaapi`.
 
 ## Todo
 
@@ -48,7 +51,14 @@ keep this page short enough to use as a checklist.
    - [x] Publish the `mesa-26.3.1-dn1` release on `bjornclauw/droidnux`; `Component.kt` uses it
      for Mesa only. The app APK must contain the new component metadata (it is hardcoded today), so
      updating an old APK's component list still shows the older Mesa; install the rebuilt APK first.
-2. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
+2. [ ] **Firefox VA-API VP9 / AV1** — test overlay first, then decide the default.
+   - [x] Add the `droidnux-firefox-vaapi` test profile: separate profile, VA-API VP9 prefs on,
+     AV1 off, `MOZ_LOG=FFmpegVideo:5`. The normal Firefox profile stays software.
+   - [ ] Measure `vainfo` + `mpv --hwdec=vaapi` + a VP9 YouTube clip; compare CPU and dropped
+     frames against software. Only then enable it for the default profile.
+   - [ ] Scope AV1 (new protocol/profile/bitstream path) in [Video](docs/hardware-acceleration/video.md);
+     start it only after VP9 proves the dma-buf import is a win.
+3. [ ] **Phone-side foreground-app debug overlay** — design and evidence in
    [Debug overlay](docs/hardware-acceleration/debug-overlay.md).
    - [ ] Add the guest status endpoint: a KWin script plus `droidnux-statusd` writes
      `/tmp/.droidnux-gpu-status` with PID, caption, app id, fullscreen/maximized, geometry and a
@@ -117,7 +127,8 @@ Run these before changing drivers, VA-API or compositor code. Details and expect
 - H.264/HEVC/AV1 decode, encoding and VA post-processing are not implemented.
 - Flatpak GL only covers the runtime branches listed in `Component.kt`; other branches silently
   fall back to software.
-- Firefox video decode is software by a recorded CPU-cost decision, not a missing feature.
+- Firefox video decode is software by a recorded CPU-cost decision, not a missing feature; the
+  `droidnux-firefox-vaapi` test overlay enables VP9 VA-API for measurement only.
 - The desktop stats overlay's GPU tile reads KGSL `gpu_busy_percentage`, which Android 16 SELinux
   denies to the app (and to adb shell: no `untrusted_app` allow in the vendor policy). The tile is
   therefore not a usable source on the OnePlus; it needs hiding, relabelling or replacing with the

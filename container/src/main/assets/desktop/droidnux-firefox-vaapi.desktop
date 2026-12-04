@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox ESR (VA-API VP9 test)
+Comment=Hardware VP9 decode through DroidNux's VA-API driver; AV1 disabled
+Exec=@GUEST_LIB_DIR@/droidnux-firefox-vaapi %U
+Icon=firefox-esr
+Terminal=false
+Categories=Network;WebBrowser;
