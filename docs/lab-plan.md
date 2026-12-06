@@ -12,6 +12,14 @@ Goal: a more complete, hardware-accelerated Linux desktop on Android. Burrow rem
 - State Android limits; Flatpak's bwrap is not a security sandbox.
 - Every change is testable and reversible.
 
+## Patches
+
+- Default is no fork. Burrow stays pinned upstream; Plasma and Mesa are patched downstream packages.
+- Burrow: try app-layer/guest first. If a Burrow patch is unavoidable: fork/branch `droidnux/<topic>`, pin the submodule commit, record symptom and reproducer, why app/guest cannot fix it, upstream issue/PR, drop condition and before/after. Upstream it; drop the patch when merged.
+- Plasma source patches: `guest/plasma/patches/<package>`, Debian source versions in `guest/plasma/version.sh`. Each patch carries `Upstream:` or `not-upstreamable: <reason>`, `Drop when:`, `Fallback if dropped:`. File generic fixes upstream first; no Plasma/KWin/Qt fork.
+- Plasma runtime shims: `guest/kwin-pacing`; gate on supported KWin/Qt versions, provide an opt-out env, fail silent-off on mismatch, and attach same-device before/after or mark experimental.
+- Mesa: `guest/mesa/patches`, versions in `guest/mesa/version.sh`; same upstream/removal/evidence rules; tag builds through CI.
+
 ## Workstreams
 
 ### Present path and display — P1
