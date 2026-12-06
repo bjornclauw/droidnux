@@ -113,8 +113,9 @@ See `docs/store-sources.md` for package sources and
 - Our feature branches: `feature/<topic>` (or `external-monitor` for the
   existing one).
 - Temporary upstream merges: `sync/upstream-YYYY-MM-DD`; delete after merging.
-- Releases: tags on the feature/product branch that is being released; do not
-  tag `main` unless it contains the release.
+- App releases: `app-v<major>.<minor>.<patch>`; CI builds that version.
+- Component releases: tags on the feature/product branch that is being released;
+  do not tag `main` unless it contains the release.
 - Never push `upstream-mirror`.
 
 ## Current state

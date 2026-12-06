@@ -1,9 +1,16 @@
 name: Build
 
 on:
+  # A version tag builds the installable APK. Code changes are validated by a
+  # pull request or a manual run; ordinary branch pushes do not start CI.
   push:
-    branches: ["**"]
+    tags: ["app-v*"]
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - docs/**
+      - research/**
+      - work/**
   workflow_dispatch:
 
 concurrency:
@@ -54,6 +61,32 @@ jobs:
         if: env.DEBUG_KEYSTORE != ''
         run: mkdir -p ~/.android && echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
 
+      # app-v1.2.3 sets versionName=1.2.3 and versionCode=10203, so every
+      # published APK has a unique, increasing version.
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        run: |
+          version="${GITHUB_REF_NAME#app-v}"
+          if ! [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Tag must be app-v<major>.<minor>.<patch>, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          major=$((10#${BASH_REMATCH[1]}))
+          minor=$((10#${BASH_REMATCH[2]}))
+          patch=$((10#${BASH_REMATCH[3]}))
+          if (( minor > 99 || patch > 99 )); then
+            echo "Minor and patch must be below 100" >&2
+            exit 1
+          fi
+          code=$((major * 10000 + minor * 100 + patch))
+          if (( code < 1 )); then
+            echo "Tag must not be app-v0.0.0" >&2
+            exit 1
+          fi
+          version="$major.$minor.$patch"
+          echo "ORG_GRADLE_PROJECT_versionName=$version" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_versionCode=$code" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         env:
           DROIDNUX_CCACHE: ccache
@@ -65,6 +98,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: droidnux-debug-${{ github.sha }}
+          name: droidnux-${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.sha }}-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

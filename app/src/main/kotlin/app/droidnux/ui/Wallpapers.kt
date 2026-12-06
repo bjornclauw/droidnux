@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +130,7 @@ internal fun WallpaperBrowser(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     var backgrounds by remember { mutableStateOf<List<OmarchyBackground>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -178,9 +180,9 @@ internal fun WallpaperBrowser(
                 filter = null
                 selected = added.key
             } else {
-                message = context.getString(
+                message = resources.getString(
                     R.string.wallpaper_failed,
-                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                    result.exceptionOrNull()?.message ?: resources.getString(R.string.wallpapers_error),
                 )
             }
         }
@@ -205,9 +207,9 @@ internal fun WallpaperBrowser(
                     selected = chosen
                 }
             } else {
-                message = context.getString(
+                message = resources.getString(
                     R.string.wallpaper_failed,
-                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                    result.exceptionOrNull()?.message ?: resources.getString(R.string.wallpapers_error),
                 )
             }
         }
@@ -272,9 +274,9 @@ internal fun WallpaperBrowser(
                 chosen = background.key
                 onApplied(background, light)
             } else {
-                message = context.getString(
+                message = resources.getString(
                     R.string.wallpaper_failed,
-                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                    result.exceptionOrNull()?.message ?: resources.getString(R.string.wallpapers_error),
                 )
             }
         }
@@ -290,9 +292,9 @@ internal fun WallpaperBrowser(
                 selected = ""
                 onResetDone?.invoke(light)
             } else {
-                message = context.getString(
+                message = resources.getString(
                     R.string.wallpaper_failed,
-                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                    result.exceptionOrNull()?.message ?: resources.getString(R.string.wallpapers_error),
                 )
             }
         }
@@ -306,9 +308,9 @@ internal fun WallpaperBrowser(
             if (result.isSuccess) {
                 light = value
             } else {
-                message = context.getString(
+                message = resources.getString(
                     R.string.wallpaper_failed,
-                    result.exceptionOrNull()?.message ?: context.getString(R.string.wallpapers_error),
+                    result.exceptionOrNull()?.message ?: resources.getString(R.string.wallpapers_error),
                 )
             }
         }

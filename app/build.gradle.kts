@@ -21,6 +21,15 @@ val gitCommit = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }.standardOutput.asText.get().trim()
 }.getOrDefault("")
 
+// Release tags pass -PversionName=1.2.3 -PversionCode=10203; local builds keep
+// the development version.
+val versionNameOverride = providers.gradleProperty("versionName").orNull
+val versionCodeOverride = providers.gradleProperty("versionCode").orNull?.let {
+    val code = requireNotNull(it.toIntOrNull()) { "versionCode must be an integer, got $it" }
+    require(code > 0) { "versionCode must be positive, got $code" }
+    code
+}
+
 android {
     namespace = "app.droidnux"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -30,8 +39,8 @@ android {
         applicationId = "app.droidnux"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.0.1-dev"
+        versionCode = versionCodeOverride ?: 1
+        versionName = versionNameOverride ?: "0.0.1-dev"
         // -Pdiagnostic: the session logs all KWin, Qt and Mesa say (testers' devices).
         buildConfigField("boolean", "DIAGNOSTIC", project.hasProperty("diagnostic").toString())
         ndk {
